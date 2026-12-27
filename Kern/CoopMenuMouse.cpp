@@ -67,12 +67,15 @@ namespace GOTHIC_ENGINE {
     // umgerechnet), damit der Klick an der Spitze sitzt. u22 (Nutzer: "leicht kleiner und am besten mit einem leichten Rand"):
     // dunkler Umriss in der Textur, Groesse Bildhoehe / 36 statt / 30.
 #include "CoopCursorTex.h"
+#include "CoopCursorOthTex.h"   // u298 (P411): Ersatz fuer OTHELLO_CURSOR.TGA, Spitze an Othellos Stelle (tools\cursortex.py --spitze)
     static const char* const MOUSE_CURSOR_OWN = "GOTHICCOOP_CURSOR.TGA";
     static bool MouseCursorOwn = false;
 
     // u288 (P372, Nutzer 18.11.: "Ich moechte, dass du die Maus ersetzt mit der Standard-Gothic-1-Maus, die wir fuer Coop da haben"): auch
     // unter Othello zeichnet GT seinen eigenen Pfeil (GOTHICCOOP_CURSOR wie in Gothic 1 und Gothic II) statt Othellos OTHELLO_CURSOR.TGA.
-    // Othellos eigene Fenster (Inventar, B-Fenster) zeichnen ihren Zeiger selbst. Gothic.ini [GOTHICCOOP] coopMenuCursor stellt ihn um
+    // Othellos eigene Fenster (Inventar, B-Fenster) zeichnen ihren Zeiger selbst. Gothic.ini [GOTHICCOOP] coopMenuCursor stellt ihn um.
+    // u298 (P411): auch Othellos Fenster zeigen jetzt GTs Pfeil (Haken auf zCTexture::Load, Abschnitt "Othellos Zeiger" unten);
+    // Gothic.ini [GOTHICCOOP] coopOthelloCursor=0 behaelt dort Othellos Zeiger
     static std::string MouseCursorDefault() {
         return MOUSE_CURSOR_OWN;
     }
@@ -82,6 +85,13 @@ namespace GOTHIC_ENGINE {
     static int MouseLastX = -1, MouseLastY = -1;
     static bool MouseLeftWas = false;
     static volatile bool MouseOwnsClicks = false;   // u8b: GT steuert im aktiven Menue die Linksklicks (G2A: GetKey-Haken)
+    // u298 (P410): Zustand der Inventar-Maus (Abschnitt "Inventar-Maus" unten) - hier oben, weil der GetKey-Haken ihn braucht
+    static bool InvMouseOn = false;                   // GT zeigt in Inventar/Handel den Zeiger und steuert die Maus
+    static volatile bool InvMouseOwnsClicks = false;  // G2A: GT steuert dort die Linksklicks (GetKey-Haken)
+    static volatile DWORD InvMouseTick = 0;
+    static volatile int InvMouseX = -1, InvMouseY = -1;   // Zeigerlage (Bildpunkte in screen) des letzten Spielbilds
+    static bool InvMouseClickKey();    // G2A-GetKey-Haken: true = Gothic bekommt den Klick mit dem gewaehlten Feld
+    static void InvMouseFrame();       // CoopMenuMouseGameFrame
     static zCMenu* MouseLoggedMenu = NULL;
     static int MouseClicksLogged = 0;
     static const char* MouseHiddenWhy = NULL;   // v58: warum der Zeiger gerade nicht gezeigt wird (einmal je Wechsel ins Log)
@@ -200,10 +210,33 @@ namespace GOTHIC_ENGINE {
         data[num++] = key;
     }
 
+    // u298 (P409, Nutzer 25.11.: "die Maus funktioniert nicht wenn man zwei mal auf den Speichern klicken moechte, das erste geht, doch das
+    // Speichern abschliessen, geht nicht mit dem Klick"): wie MousePushKey, aber VORN im Puffer. Ein laufendes Eingabefeld (Speicherplatz:
+    // zCMenuItemInput::Run -> zCMenuItem::Input, G1 0x004D4600, G2A 0x004E1550) dreht eine eigene Schleife: je Runde HandleFrame (GetInput
+    // nimmt EINE Taste aus dem Puffer und gibt sie dem Feld, dessen HandleEvent nichts tut = Taste verloren), danach selbst GetKey(1, 1);
+    // Ende bei 0x1C (RETURN). In G2A lag Gothics Klick (0x20C) schon im Puffer, GTs RETURN dahinter - die Schleife holte den 0x20C (GT macht
+    // 0 daraus), das RETURN holte erst die naechste Runde GetInput -> weg. Vorn eingelegt holt die Schleife es selbst noch in dieser Runde.
+    static void MousePushKeyFront(int key) {
+        int*& data = *(int**)CoopAddr::zCInput_Win32_keyBuffer;          // zCArray<int>: Daten +0, Platz +4, Anzahl +8
+        int& alloc = *(int*)(CoopAddr::zCInput_Win32_keyBuffer + 4);
+        int& num = *(int*)(CoopAddr::zCInput_Win32_keyBuffer + 8);
+        if (alloc < num + 1)
+            ((void(__thiscall*)(void*, int))CoopAddr::zCArray_int_AllocDelta)((void*)CoopAddr::zCInput_Win32_keyBuffer,
+                alloc < 16 ? 16 : alloc / 2);   // zCArray<int>::AllocDelta
+        if (!data || alloc < num + 1)
+            return;
+        if (num > 0)
+            memmove(data + 1, data, num * sizeof(int));
+        data[0] = key;
+        num++;
+    }
+
     // u8b: G2A - Gothics Linksklick-Code 0x20C (aus zCInput_Win32::ProcessInputEvents) nicht ans Menue geben, solange GT dort die
     // Klicks steuert; GT setzt den Klick selbst um (Eintrag unter dem Zeiger, Wertfeld-Haelften, v86). Nur bei offenem Menue
     // (Takt juenger als 0,5 s) - im Spiel bleibt der Code bei Gothic. G1: kein Haken (CoopAddr.h zCInput_Win32_GetKey = 0; dort
     // schaltet der Merker zCInputCallback_prevMouseLeft Gothics Klick ab).
+    // u298 (P410): auch in Inventar/Handel (kein Menue) - dort laeuft Gothics Klick nur, wenn der Zeiger ein Feld trifft; GT macht das Feld
+    // vorher zum gewaehlten (und sein Fenster aktiv), Gothic fuehrt dann die Aktion aus (G2A: keyAction hat Maus links, 0x20C)
     unsigned short __fastcall zCInput_Win32_GetKey_Coop(void* _this, void* edx, int a, int b);
     CInvoke<unsigned short(__thiscall*)(void*, int, int)> Ivk_zCInput_Win32_GetKey_Coop(CoopAddr::zCInput_Win32_GetKey,
         &zCInput_Win32_GetKey_Coop, CoopAddr::zCInput_Win32_GetKey ? COOP_IVK(Mouse) : IVK_DISABLED);
@@ -217,6 +250,8 @@ namespace GOTHIC_ENGINE {
             }
             return 0;
         }
+        if (k == 0x20C && MouseEnabled && InvMouseOwnsClicks && GetTickCount() - InvMouseTick < 500)   // u298 (P410)
+            return InvMouseClickKey() ? k : 0;
         return k;
     }
 
@@ -585,6 +620,13 @@ namespace GOTHIC_ENGINE {
         return MouseRunningItem(menu, top, MENU_ITEM_LISTBOX);
     }
 
+    // u298 (P409): laufendes Eingabefeld (Speicherplatz, Name) - die Beschriftung davor startet es (SEL_ACTION_STARTITEM), markiert bleibt
+    // die Beschriftung; oben im Eingabe-Stapel liegt aber das Feld selbst (zCMenuItemInput::Run: SetEnableHandleEvent)
+    static zCMenuItem* MouseRunningInput(zCMenu* menu, zCInputCallback* top) {
+        zCMenuItem* it = MouseRunningItem(menu, top, MENU_ITEM_INPUT);
+        return it && static_cast<zCInputCallback*>(it)->GetEnableHandleEvent() ? it : NULL;
+    }
+
     // v99 (H27c): Test v98 (Host): "Man kann nicht den Eintrag anklicken, und sobald man Esc drueckt, kommt man nicht mehr aus dem
     // Tagebuch raus". Log: Klick auf die Themenliste -> RETURN -> Thema offen (zCMenuItemText, vtable 007D2DF8) -> im selben Moment
     // oben wieder das Menue (oCMenu_Log 007D1FD4), nicht die Liste; danach 45 s nur Klicks auf MENU_ITEM_SEL_MISSIONS_ACT ohne
@@ -898,6 +940,8 @@ namespace GOTHIC_ENGINE {
         MouseListWant = NULL;   // u21
         MouseListWantIdx = -1;
         MouseListTabIdx = -1;
+        InvMouseOn = false;   // u298 (P410)
+        InvMouseOwnsClicks = false;
         if (MouseView && MouseView->ondesk && MouseView->owner) {
             MouseView->owner->RemoveItem(MouseView);
             MouseFixScreenLast();   // v63
@@ -905,9 +949,13 @@ namespace GOTHIC_ENGINE {
     }
 
     // Game_Loop: im Spiel ohne offenes Menue Zeiger weg (das Spielmenue zeichnet ueber denselben Weg - dort bleibt er)
+    // u298 (P410): ausser in Inventar, Truhe, Pluendern und Handel - dort zeigt die Inventar-Maus (InvMouseFrame) den Zeiger
     void CoopMenuMouseGameFrame() {
-        if ((MouseMenuOn || (MouseView && MouseView->ondesk)) && !zCMenu::GetActive())
-            CoopMenuMouseHide();
+        if (zCMenu::GetActive())
+            return;   // der Menue-Takt (CoopMenuMousePulse) zeigt den Zeiger
+        if (MouseMenuOn)
+            CoopMenuMouseHide();   // Menue eben zu
+        InvMouseFrame();
     }
 
     // u27 (Test u26, Nutzer: "die Maus ging nicht mehr, z. B. im Esc-Menue"; Log: Klicks trafen im Esc-Menue immer "Spiel speichern"
@@ -955,6 +1003,447 @@ namespace GOTHIC_ENGINE {
         pt.y = (LONG)MouseVY;
     }
 
+    // u298 (P410): Zeigerlage und Zeiger aus dem Menue-Takt herausgezogen (Verhalten und Logzeilen unveraendert) - die Inventar-Maus braucht
+    // dieselben Schritte im Spiel. MousePointerPos: Fenster vorn, Windows-Zeiger (bzw. Gothics Mausbewegung, u27), Umrechnung in Bildpunkte
+    // von screen; false = Zeiger nicht lesbar/ausserhalb (der Zeiger wurde aus screen genommen, Grund im Log)
+    static int MousePtrCw = 0, MousePtrCh = 0;   // Fenstergroesse des letzten MousePointerPos (fuer das Log in MouseShowCursorAt)
+
+    static bool MousePointerPos(int& x, int& y, int& cw, int& ch) {
+        // v58: Fenster vorn auch, wenn das Vordergrundfenster ein Eltern-/Besitzerfenster von hWndApp ist (Renderer-Fenster);
+        // ohne Fenster-Handle das von zCInput (GetKey vergleicht GetFocus mit 0x0086D30C)
+        HWND w = hWndApp ? hWndApp : *(HWND*)CoopAddr::zCInput_Win32_focusWindow;
+        HWND fg = GetForegroundWindow();
+        const bool front = w && fg && (fg == w || GetAncestor(w, GA_ROOT) == fg || GetAncestor(w, GA_ROOTOWNER) == GetAncestor(fg, GA_ROOTOWNER));
+        POINT pt;
+        RECT rc;
+        const char* why = !w ? "kein Spielfenster" : !front ? "Spielfenster nicht vorn" :
+            (!GetCursorPos(&pt) || !ScreenToClient(w, &pt) || !GetClientRect(w, &rc)) ? "Zeigerlage nicht lesbar" : NULL;
+        cw = why ? 0 : rc.right - rc.left;
+        ch = why ? 0 : rc.bottom - rc.top;
+        if (!why && (cw <= 0 || ch <= 0 || pt.x < 0 || pt.y < 0 || pt.x >= cw || pt.y >= ch))
+            why = "Zeiger au" "\xDF" "erhalb des Fensters";
+        if (why) {
+            if (MouseView && MouseView->ondesk) {
+                screen->RemoveItem(MouseView);
+                MouseFixScreenLast();
+            }
+            if (MouseHiddenWhy != why) {
+                MouseHiddenWhy = why;
+                MouseLog("Zeiger aus: %s (Spiel %p, vorn %p)", why, (void*)w, (void*)fg);
+            }
+            return false;
+        }
+        if (MouseHiddenWhy) {
+            MouseLog("Zeiger wieder an (vorher: %s)", MouseHiddenWhy);
+            MouseHiddenWhy = NULL;
+        }
+        MouseFollowGame(pt, cw, ch);   // u27: Windows-Zeiger steht (DirectInput) - Gothics Mausbewegung nehmen
+        const int sw = screen->psizex, sh = screen->psizey;
+        x = pt.x * sw / cw;
+        y = pt.y * sh / ch;
+        MousePtrCw = cw;
+        MousePtrCh = ch;
+        return true;
+    }
+
+    // Zeiger anlegen, als letztes Kind von screen halten (stayOnTop), Groesse und Spitze setzen; where = Name fuer das Log (Menue bzw. "Inventar")
+    static void MouseShowCursorAt(int x, int y, const char* where) {
+        zCView* v = MouseCursorView();
+        if (!v)
+            return;
+        const int sw = screen->psizex, sh = screen->psizey;
+        MouseFixScreenLast();   // v63: vor jedem InsertLast das echte Ende setzen
+        if (!v->ondesk)
+            screen->InsertItem(v, 1);   // stayOnTop
+        else if (!MouseIsLastChild(v)) {   // v59: ein spaeter eingehaengtes (modales) Fenster liegt dahinter - neu ans Ende
+            screen->RemoveItem(v);
+            MouseFixScreenLast();
+            screen->InsertItem(v, 1);
+            if (MouseReorderLogged < 5) {
+                MouseReorderLogged++;
+                MouseLog("Zeiger wieder nach oben gelegt (Men" COOP_UE " %s)", where);
+            }
+        }
+        int size = MouseCursorSize > 0 ? MouseCursorSize : sh / 36;   // u22: etwas kleiner (bis u21 sh / 30)
+        if (size < 16)
+            size = 16;
+        if (size > 96)
+            size = 96;
+        v->SetSize(size * 8192 / sw, size * 8192 / sh);
+        // u21: Spitze des eigenen Pfeils auf die Mauslage
+        const int hx = MouseCursorOwn ? (int)(CoopCursorHotX * size / CoopCursorTexSize + 0.5f) : 0;
+        const int hy = MouseCursorOwn ? (int)(CoopCursorHotY * size / CoopCursorTexSize + 0.5f) : 0;
+        v->SetPos((x - hx) * 8192 / sw, (y - hy) * 8192 / sh);
+        if (!MouseShownLogged) {
+            MouseShownLogged = true;
+            MouseLog("Zeiger gezeigt in %s bei %d,%d (Bild %dx%d, Fenster %dx%d, %d Pixel, in screen %s, Textur %s)", where,
+                x, y, sw, sh, MousePtrCw, MousePtrCh, size, v->ondesk && v->owner == screen ? "ja" : "NEIN", v->backTex ? "da" : "FEHLT");
+        }
+    }
+
+    // --- u298 (P410): Maus in Inventar, Truhe, Pluendern und Handel (allgemein Gothic 1/2, nicht unter Othello) ---------------------------
+    //
+    // Nutzer 25.11.: "Ich moechte, dass die Maus ... auch in jedem Menue ist, also Handelsmenue, Inventar etc." Befund (Speicherabbild):
+    // Gothic zeichnet jedes Feld eines Behaelters in oCItemContainer::Draw (G1 0x00667660, G2A 0x007076B0; oCNpcInventory::Draw springt
+    // am Ende dorthin): Fenster an die Feldlage setzen, dann oCItem::RenderItem(zCWorld*, zCViewBase*, float) (G1 0x00672F70, G2A 0x00713AC0)
+    // mit diesem Fenster. GT hakt beide ein: RenderItem merkt sich Behaelter, Gegenstand und Fensterlage (GetViewport, Bildpunkte wie
+    // screen->pposx) - ausser dem Infofenster (viewItemInfoItem/viewItemInfo) -, Draw sagt, zu welchem Behaelter es gehoert. Die Felder
+    // des fertigen Bilds gelten im naechsten Spielbild (zCViewDraw::Render von screen tauscht die Listen). selectedItem ist der Index in
+    // contents (erster Knoten contents->next, wie GetSelectedItem). Activate() deaktiviert alle anderen offenen Behaelter, meldet sich
+    // als obersten Eingabe-Empfaenger an und sperrt die Bewegung des Helden (die Maus dreht ihn dann nicht). Handel (oCInformationManager
+    // .DlgTrade) schaltet OnSection(Abschnitt) um: G2A zwei Abschnitte (LEFT_INVENTORY = DlgInventoryNpc->StealContainer, RIGHT_INVENTORY
+    // = DlgInventoryPlayer->Inventory), G1 vier (dazu LEFT_CONTAINER = DlgContainerNpc->ItemContainer, RIGHT_CONTAINER =
+    // DlgContainerPlayer->ItemContainer); DlgChoice (Annehmen/Zuruecksetzen/Ende) bleibt bei der Tastatur.
+    // Aktion: G2A belegt keyAction mit Strg und Maus links (0x20C) - ein echter Klick ist schon die Aktion auf dem gewaehlten Feld (die
+    // Behaelter pruefen IsBindedToggled, eine eingelegte Taste waere nicht "getoggelt"); GT nimmt dort Gothics Klick nur dann durch, wenn
+    // der Zeiger ein Feld trifft (GetKey-Haken oben), und waehlt das Feld vorher. G1 belegt keyAction=1d00, prueft IsBinded ohne Toggle:
+    // dort legt GT die erste Taste der Aktion (GetBinding) in den Tastenpuffer; Gothics 0x802 ist dort keine Aktion und wird wie im
+    // Menue abgeschaltet (Merker zCInputCallback_prevMouseLeft). Rad: G1 0x809/0x80A machen die Behaelter selbst; Rad und Rechtsklick
+    // bleiben bei Gothic. Der Zeiger ist Kind von screen; weil Gothic danach die Behaelter (Container_Draw) und die Handels-Dialoge
+    // (zCViewDraw::GetScreen().Render()) zeichnet, blittet GT ihn nach dem Render von screen noch einmal obenauf.
+    // Coop-Inventar (CoopTruhe.cpp): ist es neben dem eigenen Inventar offen (TruheMitInv), haelt der Puls den Fokus (Coop-Fenster passiv, wenn
+    // das eigene Inventar den Fokus hat, P337; Tab/Coop-Taste wechseln ueber TruheFokusInventar/TruheFokusTruhe). Ein blosses Activate()
+    // der Maus kaempfte dagegen - darum wechselt GT dort ueber CoopTruheMausFokus (kleiner Helfer in CoopTruhe.cpp, ruft dieselben
+    // Fokus-Funktionen). Sonst (Coop-Inventar allein, Truhe der Welt, Pluendern) reicht Activate(). Unter Othello aus: OTHELLO_ABI liegt vorn
+    // auf oCItemContainer::Draw und bedient die Maus in seinem Inventar selbst (CoopHookOffForProfile, OthelloCompat.cpp).
+    // Gothic.ini [GOTHICCOOP] coopInvMouse=0 schaltet es ab.
+    struct InvCell {
+        oCItemContainer* cont;
+        oCItem* item;
+        int x, y, cx, cy;   // Bildpunkte in screen
+    };
+    static std::vector<InvCell> InvCells, InvCellsBuild;   // letztes fertiges Bild / Bild in Arbeit
+    static oCItemContainer* InvDrawCont = NULL;            // Behaelter, dessen Draw gerade laeuft
+    static bool InvDrawSeen = false;                       // seit der letzten Uebernahme lief ein Draw (auch ohne Gegenstand)
+    static int InvMouseOpt = -1;
+    static int InvLastX = -1, InvLastY = -1;
+    static bool InvLeftWas = false;
+    static DWORD InvNoCellsSince = 0;
+    static bool InvNoCellsLogged = false;
+    static int InvLogOnOff = 0, InvLogSel = 0, InvLogClick = 0, InvLogMiss = 0, InvLogKey = 0;
+    int CoopTruheMausFokus(oCItemContainer* c);   // u298: CoopTruhe.cpp (Coop-Inventar neben dem eigenen Inventar)
+
+    static bool InvMouseOptOn() {
+        if (InvMouseOpt < 0)
+            InvMouseOpt = IniInt("coopInvMouse", 1) != 0 ? 1 : 0;
+        return InvMouseOpt == 1;
+    }
+
+    static bool InvMouseBudget(int& n, int max) {
+        if (n >= max)
+            return false;
+        n++;
+        return true;
+    }
+
+    void __fastcall oCItemContainer_Draw_Coop(oCItemContainer* _this, void* edx);
+    CInvoke<void(__thiscall*)(oCItemContainer*)> Ivk_oCItemContainer_Draw_Coop(CoopAddr::oCItemContainer_Draw, &oCItemContainer_Draw_Coop,
+        (!CoopAddr::oCItemContainer_Draw || CoopHookOffForProfile(CoopAddr::oCItemContainer_Draw)) ? IVK_DISABLED : COOP_IVK(Mouse));
+    void __fastcall oCItemContainer_Draw_Coop(oCItemContainer* _this, void* edx) {
+        oCItemContainer* was = InvDrawCont;   // verschachtelt (Draw ruft nie Draw eines anderen, aber sicher ist sicher)
+        InvDrawCont = _this;
+        InvDrawSeen = true;
+        Ivk_oCItemContainer_Draw_Coop(_this);
+        InvDrawCont = was;
+    }
+
+    void __fastcall oCItem_RenderItemView_Coop(oCItem* _this, void* edx, zCWorld* world, zCViewBase* view, float f);
+    CInvoke<void(__thiscall*)(oCItem*, zCWorld*, zCViewBase*, float)> Ivk_oCItem_RenderItemView_Coop(CoopAddr::oCItem_RenderItemView,
+        &oCItem_RenderItemView_Coop,
+        (!CoopAddr::oCItem_RenderItemView || CoopHookOffForProfile(CoopAddr::oCItem_RenderItemView)) ? IVK_DISABLED : COOP_IVK(Mouse));
+    void __fastcall oCItem_RenderItemView_Coop(oCItem* _this, void* edx, zCWorld* world, zCViewBase* view, float f) {
+        oCItemContainer* c = InvDrawCont;
+        if (c && _this && view && InvCellsBuild.size() < 512 && MouseEnabled && InvMouseOptOn() &&
+            view != static_cast<zCViewBase*>(c->viewItemInfoItem) && view != static_cast<zCViewBase*>(c->viewItemInfo)) {
+            int x = 0, y = 0, cx = 0, cy = 0;
+            view->GetViewport(x, y, cx, cy);
+            if (cx > 0 && cy > 0) {
+                InvCell cell = { c, _this, x, y, cx, cy };
+                InvCellsBuild.push_back(cell);
+            }
+        }
+        Ivk_oCItem_RenderItemView_Coop(_this, world, view, f);
+    }
+
+    // Gothic zeichnet nach den Behaeltern die Handels-Dialoge mit zCViewDraw::GetScreen().Render() - danach ist das Bild fertig: Felder
+    // uebernehmen, Zeiger obenauf (er liegt als Kind von screen sonst unter Inventar und Handel)
+    void __fastcall zCViewDraw_Render_Coop(zCViewDraw* _this);
+    CInvoke<void(__fastcall*)(zCViewDraw*)> Ivk_zCViewDraw_Render_Coop(CoopAddr::zCViewDraw_Render, &zCViewDraw_Render_Coop,
+        (!CoopAddr::zCViewDraw_Render || CoopHookOffForProfile(CoopAddr::zCViewDraw_Render)) ? IVK_DISABLED : COOP_IVK(Mouse));
+    void __fastcall zCViewDraw_Render_Coop(zCViewDraw* _this) {
+        Ivk_zCViewDraw_Render_Coop(_this);
+        if (_this != &zCViewDraw::GetScreen())
+            return;
+        // Render von screen mehrfach je Bild: nur uebernehmen, wenn seitdem ein Behaelter gezeichnet wurde (ein leerer Behaelter liefert
+        // eine leere Liste - auch die gilt, sonst blieben Felder eines eben geleerten oder geschlossenen Behaelters stehen)
+        if (InvDrawSeen || !InvCellsBuild.empty()) {
+            InvCells.swap(InvCellsBuild);
+            InvCellsBuild.clear();
+            InvDrawSeen = false;
+        }
+        if (InvMouseOn && MouseView && MouseView->ondesk)
+            MouseView->Blit();
+    }
+
+    static oCViewDialogTrade* InvMouseTrade() {
+        oCViewDialogTrade* t = oCInformationManager::GetInformationManager().DlgTrade;
+        return t && t->IsActive() ? t : NULL;
+    }
+
+    static int InvMouseOpenCount() {
+        int n = 0;
+        for (zCList<oCItemContainer>* l = oCItemContainer::contList.GetNextInList(); l; l = l->GetNextInList())
+            if (l->GetData() && l->GetData()->IsOpen())
+                n++;
+        return n;
+    }
+
+    static bool InvMouseWanted() {
+        if (CoopProfileIsOthello() || !MouseEnabled || !InvMouseOptOn() || !player || IsLoadingLevel || zCMenu::GetActive())
+            return false;
+        return InvMouseTrade() || InvMouseOpenCount() > 0;
+    }
+
+    // Index von it in der Liste des Behaelters (wie oCItemContainer::selectedItem), sonst -1
+    static int InvMouseItemIndex(oCItemContainer* c, oCItem* it) {
+        if (!c || !c->contents || !it)
+            return -1;
+        int j = 0;
+        for (zCListSort<oCItem>* l = c->contents->next; l && j < 10000; l = l->next, j++)
+            if (l->data == it)
+                return j;
+        return -1;
+    }
+
+    // Feld waehlen: Behaelter aktiv machen (Handel: Abschnitt umschalten), selectedItem setzen. Rueckgabe: der Gegenstand (aus der Liste des
+    // Behaelters bestaetigt - die Felder sind vom letzten Bild und koennten veraltet sein), sonst NULL
+    // Behaelter lebt noch: steht in oCItemContainer::contList (Close nimmt ihn heraus, bevor Gothic einen Pluender- oder Handelsbehaelter
+    // loescht) oder gehoert zum offenen Handel - erst danach virtuelle Aufrufe (die Felder sind vom letzten Bild)
+    static bool InvMouseContLive(oCItemContainer* c) {
+        if (!c)
+            return false;
+        for (zCList<oCItemContainer>* l = oCItemContainer::contList.GetNextInList(); l; l = l->GetNextInList())
+            if (l->GetData() == c)
+                return true;
+        oCViewDialogTrade* tr = InvMouseTrade();
+        if (!tr)
+            return false;
+        if ((tr->DlgInventoryNpc && c == tr->DlgInventoryNpc->StealContainer) || (tr->DlgInventoryPlayer && c == tr->DlgInventoryPlayer->Inventory))
+            return true;
+#if ENGINE < Engine_G2
+        if ((tr->DlgContainerNpc && c == tr->DlgContainerNpc->ItemContainer) || (tr->DlgContainerPlayer && c == tr->DlgContainerPlayer->ItemContainer))
+            return true;
+#endif
+        return false;
+    }
+
+    static oCItem* InvMouseSelect(const InvCell& cell, bool click) {
+        oCItemContainer* cont = cell.cont;
+        if (!InvMouseContLive(cont) || !cont->IsOpen())
+            return NULL;
+        const int idx = InvMouseItemIndex(cont, cell.item);
+        if (idx < 0)
+            return NULL;
+        oCItem* it = cell.item;   // steht in der Liste von cont, also lebt er
+        bool changed = false;
+        const bool wasActive = cont->IsActive() != 0;
+        oCViewDialogTrade* tr = InvMouseTrade();
+        if (tr) {
+            int section = -1;
+            if (tr->DlgInventoryNpc && cont == tr->DlgInventoryNpc->StealContainer)
+                section = oCViewDialogTrade::TRADE_SECTION_LEFT_INVENTORY;
+            else if (tr->DlgInventoryPlayer && cont == tr->DlgInventoryPlayer->Inventory)
+                section = oCViewDialogTrade::TRADE_SECTION_RIGHT_INVENTORY;
+#if ENGINE < Engine_G2
+            else if (tr->DlgContainerNpc && cont == tr->DlgContainerNpc->ItemContainer)
+                section = oCViewDialogTrade::TRADE_SECTION_LEFT_CONTAINER;
+            else if (tr->DlgContainerPlayer && cont == tr->DlgContainerPlayer->ItemContainer)
+                section = oCViewDialogTrade::TRADE_SECTION_RIGHT_CONTAINER;
+#endif
+            if (section < 0)
+                return NULL;   // gehoert zu keinem Abschnitt des Handels - nichts anfassen
+            if ((int)tr->SectionTrade != section) {
+                tr->OnSection((oCViewDialogTrade::zTTradeSection)section);
+                changed = true;
+            }
+        }
+        else if (!CoopTruheMausFokus(cont) && !cont->IsActive()) {
+            cont->Activate();
+            changed = true;
+        }
+        if (!changed && !wasActive && cont->IsActive())
+            changed = true;   // Coop-Fokus gewechselt
+        if (cont->selectedItem != idx) {
+            cont->selectedItem = idx;
+            changed = true;
+        }
+        if (changed && InvMouseBudget(InvLogSel, 30))
+            MouseLog("Inventar-Maus: %s in %s gew" COOP_AE "hlt%s (P410)", it->GetInstanceName().ToChar(),
+                tr ? "Handel" : (player && cont == &player->inventory2) ? "Inventar" : "Beh" COOP_AE "lter", click ? " per Klick" : "");
+        return it;
+    }
+
+    // Feld unter (x, y): das zuletzt gezeichnete (obenauf), der Behaelter muss noch offen sein
+    static const InvCell* InvMouseHit(int x, int y) {
+        for (int i = (int)InvCells.size() - 1; i >= 0; i--) {
+            const InvCell& c = InvCells[i];
+            if (x >= c.x && y >= c.y && x < c.x + c.cx && y < c.y + c.cy)
+                return InvMouseContLive(c.cont) && c.cont->IsOpen() ? &c : NULL;
+        }
+        return NULL;
+    }
+
+    static bool InvMouseClickKey() {
+        const InvCell* hit = InvMouseHit(InvMouseX, InvMouseY);
+        const InvCell c = hit ? *hit : InvCell();
+        if (hit && InvMouseSelect(c, true))
+            return true;
+        if (InvMouseBudget(InvLogMiss, 10))
+            MouseLog("Inventar-Maus: Klick neben die Felder - nichts (P410)");
+        return false;
+    }
+
+    static void InvMouseFrame() {
+        MouseInit();
+        const bool want = MouseEnabled && screen && screen->psizex > 0 && screen->psizey > 0 && InvMouseWanted();
+        if (!want) {
+            if (InvMouseOn && InvMouseBudget(InvLogOnOff, 40))
+                MouseLog("Inventar-Maus: aus (P410)");
+            InvMouseOn = false;
+            InvMouseOwnsClicks = false;
+            InvNoCellsSince = 0;
+            InvNoCellsLogged = false;
+            InvCells.clear();   // kein Behaelter offen: keine Felder mit alten Zeigern aufheben
+            InvCellsBuild.clear();
+            InvDrawSeen = false;
+            if (MouseView && MouseView->ondesk && MouseView->owner) {   // wie CoopMenuMouseHide: Zeiger aus screen nehmen
+                MouseView->owner->RemoveItem(MouseView);
+                MouseFixScreenLast();
+            }
+            return;
+        }
+        int x = 0, y = 0, cw = 0, ch = 0;
+        if (!MousePointerPos(x, y, cw, ch)) {   // Zeiger nicht lesbar/ausserhalb: er ist schon aus screen genommen
+            InvMouseOn = false;
+            InvMouseOwnsClicks = false;
+            return;
+        }
+        MouseShowCursorAt(x, y, "Inventar");
+        const bool wasOn = InvMouseOn;
+        InvMouseOn = true;
+        const bool left = CoopAddr::zCInput_Win32_mouseLeft && *(volatile int*)CoopAddr::zCInput_Win32_mouseLeft != 0;
+        const DWORD now = GetTickCount();
+        if (!wasOn) {   // gerade aufgegangen: Lage und Knopf nur merken (nichts ueberfahren, kein Klick)
+            InvLastX = x;
+            InvLastY = y;
+            InvLeftWas = left;
+            if (InvMouseBudget(InvLogOnOff, 40)) {
+                oCViewDialogTrade* tr = InvMouseTrade();
+                MouseLog("Inventar-Maus: an - %d Beh" COOP_AE "lter offen, Handel %s, %d Felder (P410)", InvMouseOpenCount(),
+                    tr ? "ja" : "nein", (int)InvCells.size());
+            }
+        }
+        const bool moved = x != InvLastX || y != InvLastY;
+        const bool click = left && !InvLeftWas;
+        InvLastX = x;
+        InvLastY = y;
+        InvLeftWas = left;
+        InvMouseX = x;
+        InvMouseY = y;
+        // Gothics eigenen Linksklick steuern: G2A ueber den GetKey-Haken (0x20C), G1 ueber den Merker (kein 0x802 an die Behaelter)
+        InvMouseOwnsClicks = true;
+        InvMouseTick = now;
+        if (CoopAddr::zCInputCallback_prevMouseLeft)
+            *(volatile int*)CoopAddr::zCInputCallback_prevMouseLeft = 1;
+        const InvCell* hit = InvMouseHit(x, y);
+        if (moved && hit) {
+            const InvCell c = *hit;
+            InvMouseSelect(c, false);
+        }
+        if (click && CoopAddr::zCInputCallback_prevMouseLeft) {   // G1: Aktionstaste einlegen (G2A: Gothics Klick, GetKey-Haken)
+            oCItem* it = NULL;
+            if (hit) {
+                const InvCell c = *hit;
+                it = InvMouseSelect(c, true);
+            }
+            if (!it) {
+                if (InvMouseBudget(InvLogMiss, 10))
+                    MouseLog("Inventar-Maus: Klick neben die Felder - nichts (P410)");
+            }
+            else {
+                zCArray<unsigned short> keys;
+                zinput->GetBinding(GAME_ACTION, keys);
+                int key = 0;
+                for (int i = 0; i < keys.GetNum() && !key; i++)
+                    if (keys[i] < 0x100)
+                        key = keys[i];
+                if (!key && keys.GetNum() > 0)
+                    key = keys[0];
+                if (key) {
+                    MousePushKey(key);
+                    if (InvMouseBudget(InvLogClick, 40))
+                        MouseLog("Inventar-Maus: Klick auf %s -> Aktion (Taste 0x%X) (P410)", it->GetInstanceName().ToChar(), key);
+                }
+                else if (InvMouseBudget(InvLogKey, 1))
+                    MouseLog("Inventar-Maus: keine Taste f" COOP_UE "r die Aktion gebunden (GetBinding) - Klick ohne Wirkung (P410)");
+            }
+        }
+        // Behaelter offen, aber keine Felder erfasst (RenderItem umgeleitet?): einmal je Oeffnen melden
+        if (!InvCells.empty()) {
+            InvNoCellsSince = 0;
+            InvNoCellsLogged = false;
+        }
+        else if (!InvNoCellsSince)
+            InvNoCellsSince = now;
+        else if (!InvNoCellsLogged && now - InvNoCellsSince > 2000) {
+            InvNoCellsLogged = true;
+            MouseLog("Inventar-Maus: keine Felder erfasst (RenderItem umgeleitet?) (P410)");
+        }
+    }
+
+    // --- u298 (P411): Othellos Zeiger durch GTs Pfeil ersetzen (nur Othello) ----------------------------------------------------------
+    //
+    // Nutzer 25.11. (siehe P410): die Maus soll in jedem Fenster dieselbe sein. Seit u288 (P372) zeichnet GT in Gothics Menues unter Othello
+    // seinen eigenen Pfeil; Othellos Fenster (Inventar, Handel, B-Fenster ...) zeichnen OTHELLO_CURSOR.TGA selbst. OTHELLO_ABI laedt sie
+    // ueber zCTexture::Load(zSTRING&, int) (G1 0x005C8AF0) in zwei Tabellen (OTHELLO_ABI+0xBC80 Fall 28, +0xB2221 Fall 13) und zeichnet sie
+    // an der aus GetCursorPos gerechneten Lage. OTHELLO_CURSOR-C.TEX (TexturesOthello4.0.vdf): 512 x 512 DXT5, klassischer Pfeil, Spitze bei
+    // Pixel (154, 44) = (0.30078, 0.08594) der Textur. GT ersetzt den Namen beim Laden durch GOTHICCOOP_CURSOR_OTH.TGA (-C.TEX in Gothics
+    // Ordner fuer vorkompilierte Texturen, assets\coop-cursor-othello.tex, tools\cursortex.py --spitze 0.30078 0.08594): derselbe Pfeil wie im
+    // Menue, Spitze an derselben relativen Stelle - Othello zeichnet ihn mit unveraendertem Klickpunkt und in seiner Ebene (ueber seinen
+    // Fenstern). Gothic.ini [GOTHICCOOP] coopOthelloCursor=0 behaelt Othellos Zeiger (auch coopMenuMouse=0 und coopMenuCursor mit
+    // anderer Textur lassen ihn). Haken nur unter Othello (CoopHookOffForProfile, OthelloCompat.cpp).
+    static bool OthCursorWanted() {
+        if (!CoopProfileIsOthello() || !zoptions)
+            return false;
+        MouseInit();
+        return MouseEnabled && MouseCursorOwn && IniInt("coopOthelloCursor", 1) != 0;
+    }
+
+    static int OthCursorState = 0;   // 0 noch nicht versucht, 1 Textur liegt bereit, -1 nicht schreibbar
+
+    zCTexture* __cdecl zCTexture_Load_Coop(zSTRING& name, int flags);
+    CInvoke<zCTexture*(__cdecl*)(zSTRING&, int)> Ivk_zCTexture_Load_Coop(CoopAddr::zCTexture_Load, &zCTexture_Load_Coop,
+        (!CoopAddr::zCTexture_Load || CoopHookOffForProfile(CoopAddr::zCTexture_Load)) ? IVK_DISABLED : COOP_IVK(Mouse));
+    zCTexture* __cdecl zCTexture_Load_Coop(zSTRING& name, int flags) {
+        const char* n = name.ToChar();
+        if (n && (!_stricmp(n, "OTHELLO_CURSOR.TGA") || !_stricmp(n, "OTHELLO_CURSOR")) && OthCursorWanted()) {
+            if (!OthCursorState) {
+                std::string where;
+                const bool ok = CoopAssetWrite(DIR_COMPILED_TEXTURES, "GOTHICCOOP_CURSOR_OTH-C.TEX", CoopCursorOthZtex, sizeof(CoopCursorOthZtex), where);
+                OthCursorState = ok ? 1 : -1;
+                if (ok)
+                    MouseLog("Othellos Zeiger ersetzt (OTHELLO_CURSOR.TGA -> GOTHICCOOP_CURSOR_OTH.TGA, Spitze an Othellos Stelle) (P411)");
+                else
+                    MouseLog("Othellos Zeiger bleibt (P411): GOTHICCOOP_CURSOR_OTH-C.TEX nicht schreibbar (%s)", where.c_str());
+            }
+            if (OthCursorState > 0) {
+                zSTRING alt("GOTHICCOOP_CURSOR_OTH.TGA");
+                return Ivk_zCTexture_Load_Coop(alt, flags);
+            }
+        }
+        return Ivk_zCTexture_Load_Coop(name, flags);
+    }
+
     void CoopMenuMousePulse() {
         MouseInit();
         zCMenu* menu = zCMenu::GetActive();
@@ -965,6 +1454,8 @@ namespace GOTHIC_ENGINE {
         const bool wasOn = MouseMenuOn;
         MouseMenuTick = GetTickCount();
         MouseMenuOn = true;
+        InvMouseOn = false;   // u298 (P410): im Menue zeigt der Menue-Takt den Zeiger
+        InvMouseOwnsClicks = false;
         MouseFixScreenLast();   // v63: Ende-Zeiger je Menuebild richtig halten (auch fuer InsertLast anderer)
         MouseChoiceRefresh(menu);   // u24: Pfeile der Auswahlfelder nach Wechsel der Markierung
 
@@ -1010,8 +1501,11 @@ namespace GOTHIC_ENGINE {
         // laesst Gothics Klicks wie vor v58 durch
         zCInputCallback* top = MouseTopInput();
         zCMenuItem* activeItem = MouseActiveItem(menu);
+        // u298 (P409): laeuft ein Eingabefeld, das die markierte Beschriftung gestartet hat (Speicherplatz), liegt oben das Feld selbst - auch
+        // das ist "Menue oben" (sonst blieb Gothics Klick an, G1: Unions Patch SAVE MENU CONFIRM LMB, G2A: 0x20C landete vor GTs RETURN)
+        zCMenuItem* runInput = MouseRunningInput(menu, top);
         const bool menuOnTop = menu->m_listItems.GetNum() > 0 && (top == static_cast<zCInputCallback*>(menu) ||
-            (activeItem && top == static_cast<zCInputCallback*>(activeItem)));
+            (activeItem && top == static_cast<zCInputCallback*>(activeItem)) || runInput != NULL);
         zCMenuItem* runList = menuOnTop ? NULL : MouseRunningList(menu, top);   // v92: Themenliste (Tagebuch) laeuft
         zCMenuItem* runText = (menuOnTop || runList) ? NULL : MouseRunningItem(menu, top, MENU_ITEM_TEXT);   // v99: Thema offen
         MouseListWatch(menu, top, runList, runText);   // v99 (H27c)
@@ -1045,68 +1539,12 @@ namespace GOTHIC_ENGINE {
         // (Haken auf zCInput_Win32::GetKey unten) - wie in G1.
         MouseOwnsClicks = menuOnTop || runList || runText;
 
-        // v58: Fenster vorn auch, wenn das Vordergrundfenster ein Eltern-/Besitzerfenster von hWndApp ist (Renderer-Fenster);
-        // ohne Fenster-Handle das von zCInput (GetKey vergleicht GetFocus mit 0x0086D30C)
-        HWND w = hWndApp ? hWndApp : *(HWND*)CoopAddr::zCInput_Win32_focusWindow;
-        HWND fg = GetForegroundWindow();
-        const bool front = w && fg && (fg == w || GetAncestor(w, GA_ROOT) == fg || GetAncestor(w, GA_ROOTOWNER) == GetAncestor(fg, GA_ROOTOWNER));
-        POINT pt;
-        RECT rc;
-        const char* why = !w ? "kein Spielfenster" : !front ? "Spielfenster nicht vorn" :
-            (!GetCursorPos(&pt) || !ScreenToClient(w, &pt) || !GetClientRect(w, &rc)) ? "Zeigerlage nicht lesbar" : NULL;
-        const int cw = why ? 0 : rc.right - rc.left, ch = why ? 0 : rc.bottom - rc.top;
-        if (!why && (cw <= 0 || ch <= 0 || pt.x < 0 || pt.y < 0 || pt.x >= cw || pt.y >= ch))
-            why = "Zeiger au" "\xDF" "erhalb des Fensters";
-        if (why) {
-            if (MouseView && MouseView->ondesk) {
-                screen->RemoveItem(MouseView);
-                MouseFixScreenLast();
-            }
-            if (MouseHiddenWhy != why) {
-                MouseHiddenWhy = why;
-                MouseLog("Zeiger aus: %s (Spiel %p, vorn %p)", why, (void*)w, (void*)fg);
-            }
+        // v58 ff.: Fenster vorn, Zeigerlage, Zeiger zeichnen - seit u298 in MousePointerPos / MouseShowCursorAt (auch fuer die Inventar-Maus)
+        int x = 0, y = 0, cw = 0, ch = 0;
+        if (!MousePointerPos(x, y, cw, ch))
             return;
-        }
-        if (MouseHiddenWhy) {
-            MouseLog("Zeiger wieder an (vorher: %s)", MouseHiddenWhy);
-            MouseHiddenWhy = NULL;
-        }
-        MouseFollowGame(pt, cw, ch);   // u27: Windows-Zeiger steht (DirectInput) - Gothics Mausbewegung nehmen
-        const int sw = screen->psizex, sh = screen->psizey;
-        const int x = pt.x * sw / cw, y = pt.y * sh / ch;
         MouseLogMenu(menu, cw, ch);
-
-        zCView* v = MouseCursorView();
-        if (v) {
-            MouseFixScreenLast();   // v63: vor jedem InsertLast das echte Ende setzen
-            if (!v->ondesk)
-                screen->InsertItem(v, 1);   // stayOnTop
-            else if (!MouseIsLastChild(v)) {   // v59: ein spaeter eingehaengtes (modales) Fenster liegt dahinter - neu ans Ende
-                screen->RemoveItem(v);
-                MouseFixScreenLast();
-                screen->InsertItem(v, 1);
-                if (MouseReorderLogged < 5) {
-                    MouseReorderLogged++;
-                    MouseLog("Zeiger wieder nach oben gelegt (Men" COOP_UE " %s)", menu->name.ToChar());
-                }
-            }
-            int size = MouseCursorSize > 0 ? MouseCursorSize : sh / 36;   // u22: etwas kleiner (bis u21 sh / 30)
-            if (size < 16)
-                size = 16;
-            if (size > 96)
-                size = 96;
-            v->SetSize(size * 8192 / sw, size * 8192 / sh);
-            // u21: Spitze des eigenen Pfeils auf die Mauslage
-            const int hx = MouseCursorOwn ? (int)(CoopCursorHotX * size / CoopCursorTexSize + 0.5f) : 0;
-            const int hy = MouseCursorOwn ? (int)(CoopCursorHotY * size / CoopCursorTexSize + 0.5f) : 0;
-            v->SetPos((x - hx) * 8192 / sw, (y - hy) * 8192 / sh);
-            if (!MouseShownLogged) {
-                MouseShownLogged = true;
-                MouseLog("Zeiger gezeigt in %s bei %d,%d (Bild %dx%d, Fenster %dx%d, %d Pixel, in screen %s, Textur %s)", menu->name.ToChar(),
-                    x, y, sw, sh, cw, ch, size, v->ondesk && v->owner == screen ? "ja" : "NEIN", v->backTex ? "da" : "FEHLT");
-            }
-        }
+        MouseShowCursorAt(x, y, menu->name.ToChar());
 
         if (!wasOn) {   // Menue gerade aufgegangen: Vorauswahl nicht ueberfahren, solange die Maus ruht
             MouseLastX = x;
@@ -1142,7 +1580,7 @@ namespace GOTHIC_ENGINE {
             return;
         }
 
-        const bool editing = MouseEditing(menu);
+        const bool editing = runInput != NULL || MouseEditing(menu);   // u298 (P409): auch das von der Beschriftung gestartete Feld
         int valueIdx = -1;
         const int hit = editing ? -1 : MouseHit(menu, x, y, valueIdx);
 
@@ -1187,7 +1625,15 @@ namespace GOTHIC_ENGINE {
         if (!click)
             return;
         if (editing) {
-            MousePushKey(0x1C);   // Eingabe fertig
+            // u298 (P409, Nutzer 25.11.: "Speichern abschliessen geht nicht mit dem Klick"): RETURN VORN in den Puffer - die Schleife des Felds
+            // (zCMenuItem::Input) holt es noch in dieser Runde selbst, hinten verlor es GetInput an das Feld (siehe MousePushKeyFront)
+            MousePushKeyFront(0x1C);   // Eingabe fertig
+            if (MouseClicksLogged < 80) {
+                MouseClicksLogged++;
+                zCMenuItem* ei = runInput ? runInput : MouseActiveItem(menu);
+                MouseLog("Klick in %s: Eingabe %s fertig -> RETURN vorn in den Tastenpuffer (P409)", menu->name.ToChar(),
+                    ei ? ei->id.ToChar() : "?");
+            }
             return;
         }
         // v86: nach eigener Wahl gilt der markierte Eintrag, auch wenn der Zeiger daneben oder auf einem anderen steht

@@ -38,6 +38,26 @@ namespace GOTHIC_ENGINE {
         return MAX_ANIHISTORY;
     }
 
+    // u306 (P469, voller Lauf New Balance 27.12.2026: nach dem Zurueckverwandeln ueber 300 Zugriffsfehler in 14 s, so lange ging vom Host nichts
+    // hinaus): aniHistoryList behaelt Zeiger auf Animationen einer Haltung (Overlay), die mit ihr schon geloescht sind - RemoveModelProtoOverlay
+    // haelt nur die laufenden an. Gelesen wird darum nur, was noch in einer Vorlage des Modells steht. Allgemein (G1/G2)
+    bool CoopAniImModell(zCModel* model, zCModelAni* ani)
+    {
+        if (!model || !ani)
+            return false;
+        for (int p = model->modelProtoList.GetNum() - 1; p >= 0; p--)
+        {
+            zCModelPrototype* vorlage = model->modelProtoList[p];
+            const int n = vorlage ? vorlage->protoAnis.GetNum() : 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (vorlage->protoAnis[i] == ani)
+                    return true;
+            }
+        }
+        return false;
+    }
+
     static const char AnimationTurning[44][30] =
     {
         {"T_RUNTURNL"},
@@ -135,7 +155,7 @@ namespace GOTHIC_ENGINE {
 
         for (int i = 1; i <= MAX_ANIHISTORY; i++) {
             auto lastAni = model->aniHistoryList[MAX_ANIHISTORY - i];
-            if (lastAni && !IsAniBlockedForAll(lastAni) && !IsAnimationTurning(lastAni)) {
+            if (CoopAniImModell(model, lastAni) && !IsAniBlockedForAll(lastAni) && !IsAnimationTurning(lastAni)) {   // u306 (P469)
                 return lastAni;
             }
         }

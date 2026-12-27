@@ -24,6 +24,13 @@ namespace GOTHIC_ENGINE {
     static bool CoopLiegenEcht = false;                          // GT laesst den eigenen Helden wirklich sterben
     static bool CoopUntenGemeldet = false;                       // den Mitspielern gemeldet: liege bzw. bin tot
     static long long CoopLiegtSeit = 0;
+    // u305 (P462, Test der Mods 27.12.2026: in Archolos blieb der Held nach dem Kampf liegen, bis zum naechsten Weltwechsel): Zum Aufstehen setzte GT die Zeit des
+    // Zustands je Bild auf 9999 s. ZS_UNCONSCIOUS_LOOP von Archolos zieht ab 2137 s jedes Mal 2137 ab und laesst weiter liegen - so endete der Zustand nie. Jedes
+    // Spiel steht spaetestens ab 40 s auf (HAI_TIME_UNCONSCIOUS 20, Archolos das Doppelte), 1000 passt ueberall. Liegt er 8 s nach der Anordnung immer noch,
+    // beendet GT den Zustand selbst. Allgemein
+    static const int CoopLiegtEndeZeit = 1000;
+    static long long CoopLiegtAufMs = 0;                         // Aufstehen angeordnet um
+    static int CoopLiegtNachhilfe = 0;                           // Coop-Test: so oft beendete GT den Zustand selbst
     static std::map<std::string, long long> CoopLiegtPartner;    // Mitspieler (Kennung) liegt bzw. ist tot seit
     static std::map<std::string, long long> CoopKampfFreiSeit;   // Host: seit wann um ihn kein Kampf mehr ist
     static std::map<std::string, long long> CoopAufGesendet;     // Host: "auf" an einen Client geschickt
@@ -35,6 +42,11 @@ namespace GOTHIC_ENGINE {
     static long long CoopKoMerkMs = 0;                           // u296 (P405): wann zuletzt Waffen gemerkt wurden
     static int CoopKoMeleeInst = -1;
     static int CoopKoFernInst = -1;
+    // u303 (NB42, P446): siehe CoopLiegenNachAbzug
+    static int CoopTrefferTiefe = 0;                             // > 0, solange die Engine einen Treffer auf den eigenen Helden rechnet (Hooks.cpp)
+    static bool CoopFaelltGleich = false;                        // toedlicher Abzug ohne Treffer: faellt im naechsten Bild um
+    static oCNpc* CoopFaelltTaeter = NULL;                       // nur nach dem Blick in die Liste der Welt benutzen
+    static oCNpc* CoopTestTaeter = NULL;                         // Coop-Test
 
     static void LiegenLog(const char* fmt, ...) {
         char buf[600];
@@ -79,8 +91,11 @@ namespace GOTHIC_ENGINE {
                 oCItem* aktuell = i == 0 ? player->GetEquippedMeleeWeapon() : player->GetEquippedRangedWeapon();
                 if (aktuell == it)
                     continue;
+                // u306 (P467, Testlauf in New Balance: das Spiel stuerzte ab, als die Testinstanz nach dem Anlegen den Namen der Waffe las): beim Anlegen kann der
+                // Gegenstand in einem Stapel aufgehen und freigegeben werden (die Mod haengt sich in Equip und Insert) - den Namen vorher merken
+                const std::string name = it->GetInstanceName().ToChar();
                 player->EquipItem(it);
-                LiegenLog("Waffe wieder ausgeruestet (P380): %s", it->GetInstanceName().ToChar());
+                LiegenLog("Waffe wieder ausgeruestet (P380): %s", name.c_str());
             }
         }
         CoopKoMelee = CoopKoFern = NULL;
@@ -115,27 +130,31 @@ namespace GOTHIC_ENGINE {
         return n && CoopLiegtPartner.count(n->GetObjectName().ToChar()) > 0;
     }
 
+    void CoopNbNachAufhelfen();   // u299 (NB15): Mods\ModNewBalance.cpp
+
     static void CoopLiegenAufstehen(const char* warum, bool aufgehoben) {
         if (!CoopLiegtHier || !player)
             return;
+        if (!CoopLiegtAuf)
+            CoopLiegtAufMs = CurrentMs;
         CoopLiegtAuf = true;
         if (aufgehoben) {
             const int soll = player->GetAttribute(NPC_ATR_HITPOINTSMAX) * 30 / 100;
             if (player->GetAttribute(NPC_ATR_HITPOINTS) < soll)
                 player->SetAttribute(NPC_ATR_HITPOINTS, soll);
         }
-        player->state.SetStateTime(9999);
+        player->state.SetStateTime(CoopLiegtEndeZeit);
         LiegenLog("eigener Held steht auf (%s)", warum);
+        CoopNbNachAufhelfen();   // u299 (NB15): Gift, Fluch, Schwaeche und Blutung raeumen. u303 (NB42): immer - mit einem Lebenspunkt toetete das Gift sofort
     }
 
     // Hooks.cpp (oCNpc::DoDie am eigenen Helden): true = statt Tod hingelegt bzw. liegt schon
-    bool CoopLiegenStattTod(oCNpc* killer) {
-        if (!player || CoopLiegenEcht || IsCoopPaused || CoopHeroSwapped() || !CoopLiegenMitspielerDa())
-            return false;
-        if (CoopLiegtHier) {
-            player->SetAttribute(NPC_ATR_HITPOINTS, 1);
-            return true;   // liegt schon - kein zweiter Tod
-        }
+    // u303 (NB42): dafuer in drei Teile zerlegt, CoopLiegenPulse legt den Helden auch nach einem Abzug der Mod hin (P446)
+    static bool CoopLiegenBereit() {
+        return player && !CoopLiegenEcht && !IsCoopPaused && !CoopHeroSwapped() && CoopLiegenMitspielerDa();
+    }
+
+    static bool CoopLiegenDarf(oCNpc* killer) {
         if (!killer || killer == player)
             return false;   // Sturz, Skript: Tod wie bisher
         const int bs = player->GetBodyState();
@@ -156,6 +175,10 @@ namespace GOTHIC_ENGINE {
             LiegenLog("eigener Held stirbt wirklich - alle Mitspieler liegen schon (P378)");
             return false;
         }
+        return true;
+    }
+
+    static void CoopLiegenHinlegen(oCNpc* killer, const char* wodurch) {
         player->SetAttribute(NPC_ATR_HITPOINTS, 1);
         CoopLiegtHier = true;
         CoopLiegtAuf = false;
@@ -165,8 +188,82 @@ namespace GOTHIC_ENGINE {
         ChatLog(string((std::string(CoopTr("Du liegst am Boden - dein Mitspieler kann dich aufheben (", "You are down - your partner can pick you up (")) +
             CoopKeyText(CK_REVIVE) + CoopTr("). Ist der Kampf vorbei, stehst du wieder auf.", "). When the fight is over, you get back up.")).c_str()),
             zCOLOR(255, 160, 120, 255));
-        LiegenLog("eigener Held liegt statt zu sterben (Taeter %s, Zustand %s)", killer->GetObjectName().ToChar(), player->state.curState.name.ToChar());
+        LiegenLog("eigener Held liegt statt zu sterben (Taeter %s, Zustand %s%s)", killer ? killer->GetObjectName().ToChar() : "schon fort",
+            player->state.curState.name.ToChar(), wodurch);
+    }
+
+    bool CoopLiegenStattTod(oCNpc* killer) {
+        if (!CoopLiegenBereit())
+            return false;
+        if (CoopLiegtHier) {
+            player->SetAttribute(NPC_ATR_HITPOINTS, 1);
+            return true;   // liegt schon - kein zweiter Tod
+        }
+        if (!CoopLiegenDarf(killer))
+            return false;
+        CoopLiegenHinlegen(killer, "");
         return true;
+    }
+
+    // u303 (NB42, P446, Durchsicht New Balance 26.12.2026): Drachenfeuer, Flaechenschaden der Bosse, Gift, Blutung und Brand zieht die Mod selbst ab
+    // (Npc_ChangeAttribute im Skript, oCNpc::ChangeAttribute aus ihrer DLL) - ohne Treffer der Engine, also ohne oCNpc::DoDie mit Taeter. Der Held war dann
+    // wirklich tot statt am Boden; die Skripte setzten daraufhin den Bosskampf zurueck (HEROISDEAD), auch wenn der Mitspieler noch kaempfte. Und wer schon
+    // lag, starb am Gift. Jetzt gilt P363 auch hier: Ein Liegender verliert nichts mehr. Kaempft gerade ein Gegner im Umkreis von 50 m, bleibt ein Lebenspunkt,
+    // und der Held faellt im naechsten Bild um - nicht mitten im Skript, DropUnconscious setzt SELF um. Ohne Gegner (Falle, Sturz, Hunger) bleibt es Tod.
+    // Allgemein
+    static oCNpc* CoopLiegenTaeter() {
+        if (CoopTestTaeter)
+            return CoopTestTaeter;
+        oCWorld* w = ogame ? ogame->GetGameWorld() : NULL;
+        oCNpc* best = NULL;
+        float weit = 5000.f;
+        for (auto* l = w && player ? CoopWorldNpcListFirst(w) : NULL; l; l = l->next) {
+            oCNpc* n = l->data;
+            if (!n || n == player || PlayerNpcs.count(n) || n->IsDead() || n->IsUnconscious())
+                continue;
+            const float d = (n->GetPositionWorld() - player->GetPositionWorld()).Length();
+            if (d >= weit)
+                continue;
+            // Den Gegner kennt nur der PC, der den NPC rechnet. Beim anderen zaehlt, wer feindlich ist und kampfbereit steht
+            oCNpc* e = n->enemy;
+            if (!(e && (e == player || PlayerNpcs.count(e))) && !(n->GetWeaponMode() != NPC_WEAPON_NONE && n->IsHostile(player)))
+                continue;
+            best = n;
+            weit = d;
+        }
+        return best;
+    }
+
+    // CoopDamage.cpp, vor einem Abzug am eigenen Helden: true = nichts abziehen
+    bool CoopLiegtKeinAbzug() {
+        return (CoopLiegtHier || CoopFaelltGleich) && !CoopLiegenEcht;
+    }
+
+    // CoopDamage.cpp, nach einem Abzug, der den letzten Lebenspunkt nahm
+    void CoopLiegenNachAbzug() {
+        if (CoopTrefferTiefe > 0 || !CoopLiegenBereit())
+            return;   // Treffer der Engine: gleich entscheidet oCNpc::DoDie
+        oCNpc* taeter = CoopLiegenTaeter();
+        if (!CoopLiegenDarf(taeter))
+            return;
+        player->SetAttribute(NPC_ATR_HITPOINTS, 1);   // noch bevor das Skript den Tod bemerkt
+        CoopFaelltGleich = true;
+        CoopFaelltTaeter = taeter;
+    }
+
+    // je Bild (CoopLiegenPulse)
+    static void CoopLiegenFallen() {
+        if (!CoopFaelltGleich)
+            return;
+        CoopFaelltGleich = false;
+        oCWorld* w = ogame ? ogame->GetGameWorld() : NULL;
+        oCNpc* taeter = NULL;
+        for (auto* l = w ? CoopWorldNpcListFirst(w) : NULL; l && !taeter; l = l->next)
+            if (l->data && l->data == CoopFaelltTaeter)
+                taeter = l->data;
+        CoopFaelltTaeter = NULL;
+        if (!CoopLiegtHier && !player->IsDead() && CoopLiegenBereit())
+            CoopLiegenHinlegen(taeter, ", Schaden der Mod (P446)");
     }
 
     // RemoteNpc.cpp (SYNC_REVIVED an mich, waehrend ich liege)
@@ -434,6 +531,7 @@ namespace GOTHIC_ENGINE {
     static void CoopLiegenPulse() {
         if (!player || IsLoadingLevel)
             return;
+        CoopLiegenFallen();   // u303 (NB42, P446)
         if (CoopLiegtHier) {
             if (player->IsDead()) {
                 CoopLiegtHier = false;
@@ -446,8 +544,15 @@ namespace GOTHIC_ENGINE {
                 player->StopFaceAni("T_HURT");   // u291 (P379, Nutzer 18.11.: "Der Mund bleibt offen nach dem Tod")
                 CoopKoWaffenPruefen();           // u291 (P380)
             }
-            else if (CoopLiegtAuf)
-                player->state.SetStateTime(9999);
+            else if (CoopLiegtAuf) {
+                player->state.SetStateTime(CoopLiegtEndeZeit);
+                if (CurrentMs > CoopLiegtAufMs + 8000) {   // u305 (P462)
+                    CoopLiegtAufMs = CurrentMs;
+                    CoopLiegtNachhilfe++;
+                    LiegenLog("eigener Held liegt 8 s nach dem Aufstehen noch - Zustand %s wird beendet (P462)", player->state.curState.name.ToChar());
+                    player->state.EndCurrentState();
+                }
+            }
             else if (!CoopLiegenMitspielerDa())
                 CoopLiegenAufstehen("kein Mitspieler mehr da", false);
             else if (ClientThread && !ServerThread && CurrentMs > CoopLiegtSeit + 300000)   // u291 (P376): 5 Minuten statt 2
@@ -504,7 +609,8 @@ namespace GOTHIC_ENGINE {
 
     // Plugin.cpp (Game_LoadEnd_SaveGame): nach dem Laden liegt niemand mehr
     void CoopLiegenNachLaden() {
-        CoopLiegtHier = CoopLiegtAuf = CoopLiegenEcht = CoopUntenGemeldet = false;
+        CoopLiegtHier = CoopLiegtAuf = CoopLiegenEcht = CoopUntenGemeldet = CoopFaelltGleich = false;
+        CoopFaelltTaeter = NULL;
         CoopLiegtPartner.clear();
         CoopKampfFreiSeit.clear();
         CoopAufGesendet.clear();
@@ -540,6 +646,41 @@ namespace GOTHIC_ENGINE {
             LiegenLog("Figur %s nach dem Laden aufgestellt (war %s, HP jetzt %d) (P395)", kv.second.ToChar(), tot ? "tot" : ko ? "bewusstlos" : zs,
                 f->GetAttribute(NPC_ATR_HITPOINTS));
         }
+    }
+
+    // u299 (NB15): Aufheben des eigenen Helden - der Teil, der beim Aufheben durch den Partner laeuft
+    static bool CoopAufhelfenStart(oCNpc* figur) {
+        ReviveNpc = figur;
+
+        auto frinedHp = ReviveNpc->GetAttribute(NPC_ATR_HITPOINTS);
+        if (frinedHp != 0 && !CoopLiegtFigur(ReviveNpc)) {   // u282 (P363): liegt am Boden (Leben 1) - aufheben geht
+            ChatLog(CoopTr("Dein Mitspieler lebt - nichts wiederzubeleben.", "You cannot revive your friend when alive."));
+            ReviveNpc = NULL;
+            return false;
+        }
+
+        if (ReviveNpc->GetPositionWorld().Distance(player->GetPositionWorld()) > 200) {
+            ChatLog(CoopTr("Zu weit weg zum Wiederbeleben.", "You are too far away to revive your friend."));
+            ReviveNpc = NULL;
+            return false;
+        }
+
+        ChatLog(CoopTr("Du hebst deinen Mitspieler auf - 4 Sekunden nicht bewegen.", "You are picking your friend up, please do not move for 4 seconds."));
+        ReviveState = "HEALING";
+        ReviveStartTime = CurrentMs;
+        player->GetModel()->StartAni("T_PLUNDER", 1);
+        return true;
+    }
+
+    // u299 (NB15): Wiederbeleben ueber die Mod (NB_TryRessurect) - dasselbe Aufheben wie die Taste des Coop
+    void CoopNbAufhelfen(oCNpc* npc) {
+        if (!npc || !player || player->IsDead() || player->IsUnconscious())
+            return;
+        if (!ReviveState.Compare("READY"))
+            return;
+        if (!IsCoopPlayer(npc->GetObjectName()))
+            return;
+        CoopAufhelfenStart(npc);
     }
 
     void ReviveFriendLoop() {
@@ -610,25 +751,8 @@ namespace GOTHIC_ENGINE {
 
             ReviveNpc = focusedNpc;
 
-            if (ReviveState.Compare("READY")) {
-                auto frinedHp = ReviveNpc->GetAttribute(NPC_ATR_HITPOINTS);
-                if (frinedHp != 0 && !CoopLiegtFigur(ReviveNpc)) {   // u282 (P363): liegt am Boden (Leben 1) - aufheben geht
-                    ChatLog(CoopTr("Dein Mitspieler lebt - nichts wiederzubeleben.", "You cannot revive your friend when alive."));
-                    ReviveNpc = NULL;
-                    return;
-                }
-
-                if (ReviveNpc->GetPositionWorld().Distance(player->GetPositionWorld()) > 200) {
-                    ChatLog(CoopTr("Zu weit weg zum Wiederbeleben.", "You are too far away to revive your friend."));
-                    ReviveNpc = NULL;
-                    return;
-                }
-
-                ChatLog(CoopTr("Du hebst deinen Mitspieler auf - 4 Sekunden nicht bewegen.", "You are picking your friend up, please do not move for 4 seconds."));
-                ReviveState = "HEALING";
-                ReviveStartTime = CurrentMs;
-                player->GetModel()->StartAni("T_PLUNDER", 1);
-            }
+            if (ReviveState.Compare("READY"))
+                CoopAufhelfenStart(focusedNpc);   // u299 (NB15)
             else if (ReviveState.Compare("HEALING")) {
                 ChatLog(CoopTr("Wiederbelebung l" "\xE4" "uft schon - bitte warten.", "You are already reviving your friend, please wait."));
             }

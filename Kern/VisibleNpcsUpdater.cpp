@@ -31,6 +31,19 @@ namespace GOTHIC_ENGINE {
                 }
             }
 
+            // u300 (P417): eben weit weg versetzt (Teleport): noch eine Runde senden, sonst erfaehrt der Client die neue Lage nie
+            for (auto& kv : BroadcastNpcs) {
+                LocalNpc* l = kv.second;
+                if (!l || l->destroyed || updatedBroadcastNpcs.count(kv.first))
+                    continue;
+                auto n = NpcToUniqueNameList.find(l->npc);   // noch da und noch unter diesem Namen?
+                string alt = kv.first;
+                if (n == NpcToUniqueNameList.end() || strcmp(n->second.ToChar(), alt.ToChar()) != 0 || CoopLeadIsRemote(l->npc))
+                    continue;
+                if (l->lastPosition != NULL && (l->npc->GetPositionWorld() - l->lastPosition).LengthApprox() > 1000.f)
+                    updatedBroadcastNpcs[kv.first] = l;
+            }
+
             BroadcastNpcs = updatedBroadcastNpcs;
         }
     }

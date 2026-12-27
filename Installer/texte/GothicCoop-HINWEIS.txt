@@ -11,7 +11,8 @@ Original
 Geänderte Fassung
   Seit 16.10.2026 geändert: zuerst für Othello 4.4.2.1, dann als allgemeines Coop für Gothic 1 und Gothic 2 Die Nacht des
   Raben (Abgleich von Welt, Dialogen, Tagebuch und Spielständen, getrennte Welten, Weltprozess, COOP-Menü, Zuschau-Kamera,
-  Schwierigkeitsgrad, Kampf-Übergabe u. a.). Die Fassung steht in der Versionszeile im Hauptmenü („GothicCoop uNN“).
+  Schwierigkeitsgrad, Kampf-Übergabe u. a.). Vorlage für die Anbindung an New Balance war der Quelltext des
+  New-Balance-Coops von 2023 (postm1/gothiccoop, AGPL-3.0). Die Fassung steht in der Versionszeile im Hauptmenü („GothicCoop uNN“).
   Die Änderungen stehen unter derselben Lizenz (AGPL-3.0). Es gibt keinerlei Gewährleistung (AGPL-3.0, Abschnitte 15 und 16).
 
 Quelltext

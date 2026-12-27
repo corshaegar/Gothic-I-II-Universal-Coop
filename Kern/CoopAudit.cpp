@@ -57,6 +57,22 @@ namespace GOTHIC_ENGINE {
 #endif
     };
 
+    // u299 (NB17): Module, die sich vor einen Haken setzen und jeden Aufruf an die Kette weitergeben. SaveBoost (New Balance) liegt so vor
+    // Write_Savegame und HandleEvent; sein eigenes Protokoll nennt "chained in front of it", und die Sicherungen im ersten Lauf kamen bei uns an
+    static bool CoopAuditReichtWeiter(DWORD dest) {
+        char owner[MAX_PATH] = "";
+        ModuleName((const void*)dest, owner, sizeof(owner));
+        return !_stricmp(owner, "SAVEBOOST.DLL");
+    }
+
+    // u305 (P463): In Othello steht OTHELLO_ABI vorn auf diesen fuenf Funktionen und reicht nicht weiter - GT loest es dort anders: Inventar und
+    // Coop-Fenster ueber P336/P337, die Fokussuche ueber den Haken auf SetFocusVob (P381, P408). Die Zaehlung nimmt sie als aktiv, sonst war der
+    // Pruefschritt "Engine-Aenderungen wie beim Partner" in Othello immer rot (u275 70 von 71, u304 80 von 85) und ein neuer Ausfall fiele nicht auf
+    static bool CoopAuditOthelloAnders(DWORD a) {
+        return a && CoopProfileIsOthello() && (a == CoopAddr::oCItemContainer_Close || a == CoopAddr::oCItemContainer_TransferItem ||
+            a == CoopAddr::oCItemContainer_HandleEvent || a == CoopAddr::oCNpcInventory_HandleEvent || a == CoopAddr::oCNpc_CollectFocusVob);
+    }
+
     static const char* CoopAuditHandledNote(DWORD a) {
         for (auto& k : CoopAuditHandled)
             if (k.addr == a)
@@ -254,7 +270,7 @@ namespace GOTHIC_ENGINE {
         std::string owner;
     };
     static std::vector<AuditEntry> AuditList;
-    static unsigned long AuditHash = 0, AuditRdHash = 0, AuditHooksActive = 0, AuditHooksTotal = 0, AuditHooksBehindLego = 0;
+    static unsigned long AuditHash = 0, AuditRdHash = 0, AuditHooksActive = 0, AuditHooksTotal = 0, AuditHooksBehindLego = 0, AuditHooksAnders = 0;
     static std::set<DWORD> CoopLegoFixedAt;   // u170 (P177): Eingaenge mit LeGo-Haken davor, kopierter GT-Sprung versetzt ("behandelt")
     static std::map<std::string, unsigned long> AuditOwners, AuditRdOwners;
     static bool AuditHave = false, AuditDumped = false;
@@ -339,7 +355,15 @@ namespace GOTHIC_ENGINE {
             }
             if (e.target)
                 AuditOwnerOf(e.target, e.owner, e.off);
-            else
+            // u298b (P456, Test Gothic 1): 1 geaendertes Byte (0x004294C6, ein Wert) hinter einem zufaelligen E9 - beim Client lag am "Ziel"
+            // gerade ausfuehrbarer Speicher, beim Host nicht: "Engine-Aenderungen wie beim Partner" FEHLER bei gleichen Eingriffen. Ein
+            // umgebogener Sprung in ein Trampolin aendert mindestens zwei Bytes des Abstands
+            if (e.target && e.len < 2 && e.owner == "kein Modul") {
+                e.target = 0;
+                e.off = 0;
+                e.kind = 'B';
+            }
+            if (!e.target)
                 e.owner = "(Bytes)";
             AuditOwners[e.owner]++;
             char key[160];
@@ -383,7 +407,8 @@ namespace GOTHIC_ENGINE {
                 // v108 (Test v107): 0x007D305C (Gleitkomma 0.5 -> 1.0, ein Plugin) war beim Host "kein Modul" (0x3F800000 zufaellig
                 // lesbar), beim Client "(Wert)" - Fingerabdruck verschieden bei gleichen Aenderungen. Ausserhalb eines Moduls ist es
                 // kein Zeiger, sondern ein Wert.
-                if (e.owner.empty() || e.owner == "kein Modul") {
+                // u299 (NB20): ebenso 0x7FFFFFFF (groesste Zahl, 0x0083C474: 1024 -> unbegrenzt) - beim Client lag dort zufaellig steamclient.dll
+                if (e.owner.empty() || e.owner == "kein Modul" || e.newv == 0x7FFFFFFF) {
                     e.owner = "(Wert)";
                     e.off = 0;
                 }
@@ -400,7 +425,7 @@ namespace GOTHIC_ENGINE {
         // u189 (P191): Ein Haken hinter einem LeGo-Haken, dessen kopierten GT-Sprung P177 versetzt hat, laeuft ebenso - LeGos Puffer
         // springt nach seinem Skript weiter zu GT. Bis u188 zaehlte er als "nicht aktiv" (LoA: 66 von 72, Pruefschritt "Engine-
         // Aenderungen wie beim Partner" FEHLER bei gleichem Fingerabdruck). Allgemein (jede Mod mit LeGo-Haken auf GT-Funktionen).
-        AuditHooksActive = AuditHooksTotal = AuditHooksBehindLego = 0;
+        AuditHooksActive = AuditHooksTotal = AuditHooksBehindLego = AuditHooksAnders = 0;
         const void* gtModule = ModuleOf((const void*)&AuditScan);
         for (auto& h : CoopFnNames) {
             if (!h.hook || CoopHookOffForProfile(h.a))   // u64 (B9): unter Othello absichtlich aus
@@ -408,11 +433,15 @@ namespace GOTHIC_ENGINE {
             AuditHooksTotal++;
             int hops = 0;
             const DWORD dest = AuditFollowJumps(h.a, &hops);
-            if (hops > 0 && ModuleOf((const void*)dest) == gtModule)
+            if (hops > 0 && (ModuleOf((const void*)dest) == gtModule || CoopAuditReichtWeiter(dest)))   // u299 (NB17)
                 AuditHooksActive++;
             else if (CoopLegoFixedAt.count(h.a)) {
                 AuditHooksActive++;
                 AuditHooksBehindLego++;
+            }
+            else if (CoopAuditOthelloAnders(h.a)) {   // u305 (P463)
+                AuditHooksActive++;
+                AuditHooksAnders++;
             }
         }
         AuditHave = true;
@@ -741,7 +770,7 @@ namespace GOTHIC_ENGINE {
             if (memcmp(m, f, 16) == 0) {
                 nSame++;
                 _snprintf(line, sizeof(line), "%08X %s unveraendert%s", t, fname,
-                    isHook ? (CoopHookOffForProfile(t) ? "  (GT-Hook unter Othello absichtlich aus, B9)" : "  (GT-Hook NICHT aktiv?)") : "");
+                    isHook ? (CoopHookOffForProfile(t) ? "  (GT-Hook absichtlich aus, B9/P454)" : "  (GT-Hook NICHT aktiv?)") : "");
             }
             else if (m[0] == 0xE9 || (m[0] == 0x68 && m[5] == 0xC3) || (m[0] == 0xFF && m[1] == 0x25)) {
                 int hops = 0;
@@ -758,6 +787,8 @@ namespace GOTHIC_ENGINE {
                         handled ? " | behandelt: " : "", handled ? handled : "");
                 }
                 else {
+                    if (!handled && isHook && CoopAuditReichtWeiter(dest))   // u299 (NB17)
+                        handled = "SaveBoost davor, reicht an die Kette weiter (NB17)";
                     nRedir++;
                     _snprintf(line, sizeof(line), "%08X %s umgeleitet nach %08X %s (%d Sprung/Spruenge)%s%s%s", t, fname, dest, owner,
                         hops, isHook ? "  FREMDER HOOK VOR GT" : "", handled ? " | behandelt: " : "", handled ? handled : "");
@@ -842,9 +873,9 @@ namespace GOTHIC_ENGINE {
             nSame, nRedir, nGt, nStub, nRepl, nHandled);
         OthelloCompatLog("Selbstpruefung (v43): .text nach Verursacher: %s", AuditOwnerList(AuditOwners).c_str());
         OthelloCompatLog("Selbstpruefung (v43): .rdata %lu Eintraege: %s", nRd, AuditOwnerList(AuditRdOwners).c_str());
-        OthelloCompatLog("Selbstpruefung (v43): GT-Haken aktiv %lu von %lu (davon %lu hinter einem LeGo-Haken, P191); %lu der von GT"
+        OthelloCompatLog("Selbstpruefung (v43): GT-Haken aktiv %lu von %lu (davon %lu hinter einem LeGo-Haken, P191; %lu in Othello anders geloest, P463); %lu der von GT"
             " benutzten Funktionen haben Aenderungen im Rumpf (%lu Stellen); Fingerabdruck .text %08lX, .rdata %08lX", AuditHooksActive,
-            AuditHooksTotal, AuditHooksBehindLego, nFnInner, nInner, AuditHash, AuditRdHash);
+            AuditHooksTotal, AuditHooksBehindLego, AuditHooksAnders, nFnInner, nInner, AuditHash, AuditRdHash);
         for (auto& a : alarms)
             OthelloCompatLog("  ALARM (unbehandelt): %s", a.c_str());
         if (alarms.empty())

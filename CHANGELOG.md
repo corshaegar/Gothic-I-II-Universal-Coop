@@ -7,6 +7,41 @@ At the very bottom you will find the history before the first release: the Othel
 (github.com/corshaegar/Othello-Coop) and the unreleased versions u1–u61 that became 0.2.0. This way, every change since the very
 first version is recorded here.
 
+## 0.13.0 – Gothic 2 New Balance, transformed heroes, mouse in the inventory, crash fixes (Gothic I u306, Gothic II u306, Othello u306, Legend of Ahssun u306, Archolos u306, Xeres' Rückkehr u306, New Balance u306)
+
+Gothic 2 New Balance is now supported. Everything else applies to every game unless noted otherwise. The changes were checked in automated test runs with host and client on one PC (Gothic 1, Gothic 2, New Balance, Othello, Legend of Ahssun, Archolos and Xeres' Rückkehr, 25–27 Dec 2026). They have not been played by hand on two PCs yet.
+
+**New**
+
+- **New Balance** (u299–u306): The coop now supports Gothic 2 New Balance as of 8 Oct 2026, with or without the hotfix of 15 Oct 2026. Quests, diary, world and saves are shared; each hero keeps their own attributes, talents and skills. Whatever the mod computes itself works on both PCs: damage from magic, poison and area attacks, freezing, stunning and summoned creatures. Both heroes get the quest experience for chests, letters, levers, statues and special places. Boss projectiles are visible on both PCs, and area attacks of bosses hit both heroes. You also see your partner's helmet, shield, torch and trophies. A fallen partner is helped up with the mod's own feature. Both players need the same version of the mod. The installer detects New Balance by itself and switches off the mod's old coop plugin (with a backup) – the two do not work together.
+- **Transformed heroes** (u301, u304): When a hero turns into an animal with a scroll or a rune, the partner now sees that animal, and its hits count. Until now the figure stayed human on the other PC. Before a world change the coop turns the hero back, just as Gothic itself does at a transition.
+- **Mouse in the inventory** (u298): Inventory, chests, looting and trading can now be used with the mouse in Gothic 1 and 2: hovering selects an item, a click works like the action key. Under Othello the mouse pointer now looks the same in every window.
+- **Heroes of different guilds** (u303, Gothic 2): The game creates many enemies, items and daily routines only for the guild of your own hero. If the heroes belong to different guilds, the shared world now contains everything both need for the tasks of their guilds. This takes effect with the next chapter; a chapter that had already started before the partner joined stays as it is.
+- **Down instead of dead, also from poison and fire** (u303): If poison, fire or an area attack takes the last health point while a fight is still going on nearby, the hero now goes down as well instead of dying. A hero on the ground no longer loses health.
+- **Coop renderer coop11** (u299) for Gothic 1 and Gothic 2: the watch window now shows the partner's world with DXVK too.
+
+**Fixes**
+
+- **Gothic 1 froze or crashed after playing for a while** (u304): With GD3D11 the game ran out of memory, in the test after a good ten minutes in the Old Camp at the next video. The coop now keeps a good 200 MB more free. If memory gets tight anyway, it warns you in the game so there is still time to save.
+- **Crash shortly after a world change or a joint load** (u304): It happened when a hero was sent to the world they were already in – for example after reaching it on their own while a teleport to the partner was still waiting.
+- **The client's first hit got lost** (u304): When the client attacked an unsuspecting enemy, the enemy had the same health as before the hit a moment later.
+- **Health after a transformation** (u304): If "enemy health" was not set to 100 %, the hero had different health after turning back.
+- **Doors and levers on the partner's PC** (u306): When a hero opened a door, it stayed shut for the partner and blocked the way; levers did not move there either. Now they move on both PCs.
+- **Joining after a new game** (u306): When the host started a new game and the partner joined afterwards, the two PCs could match people and monsters differently: a monster slain by one hero lived on for the other. Now the client compares its list with the host's when joining.
+- **Teleport rune in Legend of Ahssun and Archolos** (u305): The rune that takes you to your partner only used up mana there, the hero did not move. Both mods have removed Gothic's teleport spell from their scripts.
+- **Getting up in Archolos** (u305): When the mod's own damage knocked your hero down, they stayed on the ground until the next world change. Now they get up again.
+- **NPCs moved by scripts** (u304): When a script on the client sent an NPC to another place, the NPC only arrived there on the host after finishing its old route.
+- **Dialogues** (u302, Gothic 2): When a dialogue puts a weapon into an NPC's hand or takes an item from the world, this now applies on both PCs.
+- **Missing and duplicate enemies on the client** (u302): Some enemies were missing on the client, others stood there twice. Newly inserted characters now have the same values on both PCs.
+- **Scenes with several waves of enemies** (u303): They could get stuck in co-op when the client's part ran ahead; the next wave then never came.
+- **Invulnerable enemies** (u300): When a script made an enemy invulnerable, this sometimes only worked on one PC.
+- **Spells of the partner** (u303): Some of them also changed the protection values or states of your own hero.
+- **Runes and scrolls** (u303): After loading they were sometimes missing from the spell book although they counted as equipped – the teleport rune too. The coop now puts them back.
+- **The partner's fighting stance** (u303): It was missing if the partner was more than 45 m away when it changed.
+- **Saving with the mouse** (u298, Gothic 2): The second click on a save slot now completes the save.
+- **End credits** (u301): The video played twice in a row on both PCs.
+- **Crashes when fighting mages** (u300): when the mage went out of range or the other PC took over the fight while a deleted rune was still in the mage's spell book.
+
 ## 0.12.0 – Down instead of dead, emergency key, menus without pause, visible shots, NPCs react to the client (Gothic I u297, Gothic II u297, Othello u297, Legend of Ahssun u297, Archolos u297, Xeres' Rückkehr u297)
 
 Most of these changes come from joint play sessions in Othello (also over the internet) and Archolos and from the players' logs – thank you! The changes of u293 to u297 have not been checked in a play session yet.

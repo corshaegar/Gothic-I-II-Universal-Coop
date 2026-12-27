@@ -40,7 +40,7 @@ SystemPack - Union laedt SystemPack selbst). Bequemer und rueckgaengig machbar: 
   system\\steam_api.dll und steam_appid.txt (39510)   fuer "Coop ueber Steam" (Steam muss laufen) - nicht, wenn das Spiel
                                   eine eigene steam_api.dll mitbringt (Archolos: sonst startet es nicht mehr; in der
                                   Universal-ZIP liegen beide darum in einem eigenen Ordner)
-  system\\GD3D11\\Bin\\g2a_avx2.dll  Coop-Renderer (GD3D11 v17.9.7 + coop10) - nur wirksam, wenn GD3D11 installiert ist
+  system\\GD3D11\\Bin\\g2a_avx2.dll  Coop-Renderer (GD3D11 v17.9.7 + coop11) - nur wirksam, wenn GD3D11 installiert ist
                                   (3D-Vorschau der Figur, Zuschau-Fenster beim Mitspieler, eigenes Log im Weltprozess,
                                   ab coop8 das Bild des Weltprozesses im Zuschau-Fenster). Er passt nur zu den Shadern von
                                   GD3D11 v17.9.7: Bringt eine Mod eine andere Fassung mit (Xeres' Rueckkehr: v17.9.4), diese
@@ -144,7 +144,8 @@ Coop-Inventar - eine gemeinsame Truhe; die Taste (Vorgabe I, Einstellungen > COO
 gleichzeitig offen haben, der Inhalt liegt beim Host und im Spielstand, Gegenstaende daraus zaehlen bei Quests. Ab u105: Auto-Sicherung
 auch alle 3 Minuten. Ab u135 (Renderer coop9): kein Absturz mehr beim Speichern mit offenem Zuschau-Fenster, wenn in den
 GD3D11-Einstellungen AtmosphericScattering aus ist; das Zuschau-Fenster zeigt dann statt des Himmels die Nebelfarbe.
-Ab u295 (Renderer coop10): ist in GD3D11 HDR an, hat auch das Zuschau-Fenster HDR.
+Ab u295 (Renderer coop10): ist in GD3D11 HDR an, hat auch das Zuschau-Fenster HDR. Ab u299 (Renderer coop11): das Zuschau-Fenster
+zeigt die Welt des Mitspielers auch mit DXVK.
 Ab u194: Mod-Profil als Datei - eine Mod, die der Coop nicht kennt, bekommt ihre Anpassungen (Skriptwerte, die je PC bleiben,
 Vorgaben fuer Coop-Schalter, Hinweise) ohne neue DLL ueber system\\GothicCoopMod-<Ini>.json (<Ini> = Spiel-Ini der Mod ohne
 ".ini", z. B. GothicCoopMod-LoA.json). Vorlage mit Erklaerung: system\\GothicCoopMod.vorlage.json. Beide PCs brauchen dieselbe
@@ -181,6 +182,13 @@ ueber einen Trigger selbst wieder ausloesen, laufen auf jedem PC fuer sich.
 Ab u247: die Selbstpruefung (system\\GothicCoopAudit.log) erkennt Haken einer neueren HookEngine (LeGo 2.9 aus dem Union-Toolkit) vor dem Coop
 richtig - die Kette laeuft bis zum Coop, kein Fehlalarm mehr. Der Coop-Testlauf passt zu einem neuen Spiel und zu Mods mit eigenem
 GD3D11 (ohne Coop-Renderer).
+Ab u298: Maus auch in Inventar, Truhen, beim Pluendern und beim Handel (Ueberfahren waehlt, ein Klick wirkt wie die Aktionstaste).
+Ab u299: New Balance hat ein eigenes Profil - Anleitung: GothicCoop-LIESMICH-NewBalance.txt.
+Ab u301: verwandelt sich ein Held, sieht der Mitspieler das Tier, und dessen Treffer zaehlen.
+Ab u303: gehoeren die Helden verschiedenen Gilden an, enthaelt die Welt alles fuer die Aufgaben beider Gilden. Gift, Feuer und
+Flaechenangriffe werfen den Helden im Kampf um, statt ihn zu toeten.
+Ab u304: der erste Treffer des Clients auf einen ahnungslosen Gegner geht nicht mehr verloren; kein Absturz mehr, wenn ein Held in die
+Welt wechseln soll, in der er schon ist.
 
 Spielen: Hauptmenue > COOP > Figur waehlen > "Weiter: Verbinden" > "Spiel hosten" bzw. "Ueber IP beitreten"
 (Port 9955) oder ueber Steam. Protokoll: system\\GothicCoop.log.
@@ -234,7 +242,7 @@ def main():
     readme = LIESMICH.format(f=a.fassung).replace('\n', '\r\n').encode('cp1252')
     # u195: Anleitungen der Mods mit eigenem Profil (makezip_mod.MODS) - dasselbe Paket gilt fuer sie
     extra = [('GothicCoop-LIESMICH-%s.txt' % m['kurz'], m['liesmich'].format(f=a.fassung).replace('\n', '\r\n').encode('cp1252', errors='replace'))
-             for m in makezip_mod.MODS.values() if m['basis'] == 'Gothic II']
+             for m in makezip_mod.MODS.values() if m['basis'] == 'Gothic II']   # u304: auch New Balance (Universal-ZIP), die Anleitung nennt das Umbenennen der DLL
     texts = dict([('GothicCoop-LIESMICH.txt', readme)] + extra)
 
     os.makedirs(os.path.dirname(out), exist_ok=True)

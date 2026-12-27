@@ -204,6 +204,34 @@ namespace GOTHIC_ENGINE {
                 "jetzt %d Eintr\xE4ge", load ? "eingeh\xE4ngt" : "FEHLT", coopY, title ? "eingeh\xE4ngt" : "FEHLT", a.num);
     }
 
+    // u299 (NB4): New Balance stellt ueber "Neues Spiel" eigene Eintraege ("Spiel speichern", "Spiel laden") - der Coop erwartet
+    // "Neues Spiel" auf der ersten Rasterzeile. Zaehlt, auf wie vielen verschiedenen Zeilen des Rasters ueber "Neues Spiel" Eintraege
+    // stehen (waehlbare Eintraege, nicht "Neues Spiel" selbst, Lage auf dem Raster ab my). Zwei auf derselben Zeile zaehlen einmal.
+    // Allgemein (jede Mod mit Eintraegen ueber "Neues Spiel").
+    static int MainRowsAbove(zCMenu* menu, int first, int my, int mdy) {
+        InjectArray& a = InjectList(menu);
+        if (first < 0 || first >= a.num || !a.items[first])
+            return 0;
+        const int yNew = a.items[first]->m_parPosY;
+        int ys[32];
+        int n = 0;
+        for (int i = 0; i < a.num; i++) {
+            zCMenuItem* it = a.items[i];
+            if (!it || i == first || !(it->m_parItemFlags & IT_SELECTABLE))
+                continue;
+            const int y = it->m_parPosY;
+            if (y >= my && y < yNew && (y - my) % mdy == 0) {
+                bool seen = false;
+                for (int k = 0; k < n; k++)
+                    if (ys[k] == y)
+                        seen = true;
+                if (!seen && n < 32)
+                    ys[n++] = y;
+            }
+        }
+        return n;
+    }
+
     static void InjectMain(zCMenu* menu) {
         if (InjectFind(menu, "MENUITEM_COOPMAIN_COOP") >= 0)
             return;   // schon da (erneut aufgebaut, oder ein altes COOP_MENU.D mit eigenem MENU_MAIN)
@@ -223,6 +251,7 @@ namespace GOTHIC_ENGINE {
         zCMenuItem* items[16];
         int rows = count;
         bool gridMoved = false;
+        int startY = -1;   // u299 (NB4): Zeile fuer den COOP-Eintrag
         if (othello) {
             for (int k = 0; k < count; k++) {
                 const int i = InjectFind(menu, names[k]);
@@ -246,12 +275,14 @@ namespace GOTHIC_ENGINE {
             // eigene Bilder auf dem Raster haben (Archolos: Abzeichen MENUITEM_MAIN_MOTY auf 6400 = 3200 + 400 * 8)
             const int my = MainY(), mdy = MainDY();
             const int y0 = a.items[first]->m_parPosY;
-            if (y0 != my && y0 != my + mdy) {
+            // u299 (NB4): Eintraege der Mod ueber "Neues Spiel" (New Balance: "Spiel speichern", "Spiel laden") zaehlen als Zeilen
+            startY = my + mdy * MainRowsAbove(menu, first, my, mdy);
+            if (y0 != startY && y0 != startY + mdy) {
                 InjectLog("Hauptmen\xFC anders als erwartet (%s y %d statt %d, Raster der Mod %d + %d * n) - COOP nicht eingeh\xE4ngt", names[0],
-                    y0, my, my, mdy);
+                    y0, startY, my, mdy);
                 return;
             }
-            gridMoved = y0 != my;
+            gridMoved = y0 != startY;
             const int ex = InjectFind(menu, "MENUITEM_MAIN_EXIT");
             int exitY = ex >= 0 ? a.items[ex]->m_parPosY : -1;
             // u276 (P349, Nutzer 16.11.: in Xeres kein COOP-Eintrag, im Esc-Menue fehlen "Hauptmenue" und "Spielstand waehlen"; jeder
@@ -296,6 +327,8 @@ namespace GOTHIC_ENGINE {
             InjectLog("MENUITEM_COOPMAIN_COOP fehlt im Men\xFC-Skript (COOP_MENU.D nicht geladen?) - Hauptmen\xFC unver\xE4ndert");
             return;
         }
+        if (startY >= 0)   // u299 (NB4): unter die Eintraege der Mod
+            coop->m_parPosY = startY;
         if (!InjectInsert(menu, first, coop)) {
             InjectLog("Hauptmen\xFC: Eintrag lie\xDF sich nicht einf\xFCgen (%d/%d) - unver\xE4ndert", a.num, a.alloc);
             return;

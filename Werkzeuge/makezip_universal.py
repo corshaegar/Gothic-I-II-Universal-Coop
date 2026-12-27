@@ -32,7 +32,7 @@ DXVK = 'DXVK fuer AMD-Grafikkarten (nur mit GD3D11)'   # u274 (P344)
 
 LIESMICH = """Gothic-I-II-Universal-Coop {p} (Coop {f}) - ein Paket fuer alle Spiele
 
-Am einfachsten: der Installer (Gothic-I-II-Universal-Coop-{p}-Setup.exe). Er erkennt das Spiel im Ordner selbst, zeigt die
+Am einfachsten: der Installer (Gothic-I-II-Universal-Coop.Setup.{f}.exe). Er erkennt das Spiel im Ordner selbst, zeigt die
 unterstuetzten Mods, bringt GD3D11 und Union mit, wenn sie fehlen, und kann alles rueckgaengig machen.
 
 Von Hand: den Inhalt EINES Ordners dieser ZIP in den Spielordner kopieren (den Ordner, in dem "system" liegt) und vorhandene
@@ -53,16 +53,19 @@ Dateien ersetzen:
                          nur mit AMD-Grafikkarte und GD3D11: system\\d3d11.dll und system\\dxgi.dll (DXVK 3.1.1)
                          in den Spielordner kopieren - mit AMDs DirectX-11-Treiber stuerzt Gothic sonst leicht ab
                          (zu wenig Speicher fuer das 32-Bit-Spiel). Lizenz: DXVK-LICENSE.txt.
+New Balance: am besten den Installer nehmen. Von Hand: den Inhalt von "{g2}" kopieren, danach
+system\\Autorun\\Gothic2Coop.dll in GothicCoop.dll umbenennen (sonst startet die Mod nicht) und
+Data\\NB_CooperativePlugin.vdf in NB_CooperativePlugin.vdf.aus (beide Coops zusammen gehen nicht). Union bringt die Mod mit.
 Der Coop-Renderer (system\\GD3D11\\Bin) wirkt nur mit installiertem GD3D11 v17.9.7 (der Installer bringt es mit).
 
-Beide PCs brauchen dieselbe Coop-Fassung ({f}). Mehr in GothicCoop-LIESMICH.txt im jeweiligen Ordner, zu Othello und Legend
-of Ahssun in GothicCoop-LIESMICH-Othello.txt bzw. GothicCoop-LIESMICH-LoA.txt.
+Beide PCs brauchen dieselbe Coop-Fassung ({f}). Mehr in GothicCoop-LIESMICH.txt im jeweiligen Ordner, zu Othello, Legend
+of Ahssun und New Balance in GothicCoop-LIESMICH-Othello.txt, -LoA.txt und -NewBalance.txt.
 Quelltext: https://github.com/corshaegar/Gothic-I-II-Universal-Coop
 """
 
 README = """Gothic-I-II-Universal-Coop {p} (coop {f}) - one package for all games
 
-Easiest: the installer (Gothic-I-II-Universal-Coop-{p}-Setup.exe). It detects the game in the folder, shows the supported
+Easiest: the installer (Gothic-I-II-Universal-Coop.Setup.{f}.exe). It detects the game in the folder, shows the supported
 mods, brings GD3D11 and Union if they are missing and can undo everything.
 
 By hand: copy the contents of ONE folder of this ZIP into the game folder (the folder containing "system") and replace
@@ -82,6 +85,9 @@ existing files:
                          only with an AMD graphics card and GD3D11: copy system\\d3d11.dll and system\\dxgi.dll
                          (DXVK 3.1.1) into the game folder - with AMD's DirectX 11 driver Gothic easily crashes
                          otherwise (not enough memory for the 32-bit game). License: DXVK-LICENSE.txt.
+New Balance: better use the installer. By hand: copy the contents of "{g2}", then rename
+system\\Autorun\\Gothic2Coop.dll to GothicCoop.dll (otherwise the mod does not start) and Data\\NB_CooperativePlugin.vdf to
+NB_CooperativePlugin.vdf.aus (the two coops do not work together). The mod brings Union.
 The coop renderer (system\\GD3D11\\Bin) only works with GD3D11 v17.9.7 installed (the installer brings it).
 
 Both PCs need the same coop version ({f}). More in GothicCoop-LIESMICH.txt in each folder (German).

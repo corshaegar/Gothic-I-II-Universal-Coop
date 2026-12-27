@@ -30,8 +30,12 @@ namespace GOTHIC_ENGINE {
         return player && (player->HasBodyStateModifier(BS_MOD_TRANSFORMED) || player->HasBodyStateModifier(BS_MOD_CONTROLLED) || player->HasBodyStateModifier(BS_MOD_CONTROLLING));
     }
 
+    void CoopItemVtableLearn(oCItem* it);   // u299 (NB17): weiter unten
+
     oCItem* CreateCoopItem(int insIndex) {
-        return zfactory->CreateItem(insIndex);
+        oCItem* it = zfactory->CreateItem(insIndex);
+        CoopItemVtableLearn(it);   // u299 (NB17): die Klasse, die diese Fabrik anlegt
+        return it;
     }
 
     // --- u88 (P112): ungueltige Vobs in NPC-Slots (Haende, Waffen, Ruestung) ---------------------------------------------
@@ -94,6 +98,10 @@ namespace GOTHIC_ENGINE {
     static std::vector<void*> CoopUnknownVtables;   // nach einem Neulernen noch fremd - dafuer nicht wieder neu lernen
 
     static bool CoopVtableInImage(void* vt) {
+        // u306 (P468, voller Lauf 27.12.2026): eine vtable liegt immer auf 4 Byte, der Anfang eines Netz-Pakets ("{\"by" = 0x7962227B) nie. Nach
+        // dem letzten Windows-Start lag dort ein Modul, und das Paket im freigegebenen Speicher galt als lebendes Objekt
+        if ((size_t)vt & 3)
+            return false;
         if (std::binary_search(CoopImageVtables.begin(), CoopImageVtables.end(), vt))
             return true;
         MEMORY_BASIC_INFORMATION mbi;
@@ -103,18 +111,51 @@ namespace GOTHIC_ENGINE {
         return true;
     }
 
+    // u299 (NB17): vtables aller Klassen von Gegenstaenden. Eine Mod darf eigene Klassen von oCItem ableiten: New Balance legt ueber seine
+    // Fabrik jeden Gegenstand als oCItemEx an, nur die aus der Weltdatei sind oCItem. Bis u298 galt allein die vtable des ersten Gegenstands
+    // der Welt - alles andere hiess "fremde vtable", und Benutzen ging nicht (erster Lauf: Coop-Truhe, Trank, Fackel, 171 Meldungen)
+    static std::vector<void*> CoopItemVtables;
+    static std::vector<void*> CoopNpcVtables;   // ebenso fuer NPCs (oCNpcEx, zCVobTotem)
+
     static void CoopVobLearn(zCVob* v) {
         if (!v)
             return;
         CoopPartLearn(CoopVisualVtables, v->visual);   // u89
         CoopPartLearn(CoopAiVtables, v->callback_ai);
-        if (CoopVtableAdd(CoopVobVtables, *(void**)v) && !CoopVobVtablesItem && zDYNAMIC_CAST<oCItem>(v))
-            CoopVobVtablesItem = true;
+        if (CoopVtableAdd(CoopVobVtables, *(void**)v)) {
+            if (zDYNAMIC_CAST<oCItem>(v)) {
+                CoopVobVtablesItem = true;
+                CoopVtableAdd(CoopItemVtables, *(void**)v);   // u299 (NB17)
+            }
+            else if (zDYNAMIC_CAST<oCNpc>(v))
+                CoopVtableAdd(CoopNpcVtables, *(void**)v);   // u299 (NB17)
+        }
+    }
+
+    // u299 (NB17): auch die ausgepackten Gegenstaende eines NPCs lernen - die Klasse der Mod-Fabrik liegt oft nur in Inventaren
+    static void CoopInvLearn(oCNpc* npc) {
+        if (!npc)
+            return;
+        auto lerne = [](oCItem* it) {
+            void* vt = NULL;
+            int ref = 0;
+            if (it && CoopVobPeek(it, &vt, &ref) && ref > 0 && CoopVtableInImage(vt))
+                CoopVobLearn(it);
+        };
+#if ENGINE >= Engine_G2
+        for (zCListSort<oCItem>* n = npc->inventory2.inventory.next; n; n = n->next)
+            lerne(n->data);
+#else
+        for (int c = 0; c < INV_MAX; c++)
+            for (zCListSort<oCItem>* n = npc->inventory2.inventory[c].next; n; n = n->next)
+                lerne(n->data);
+#endif
     }
 
     static void CoopVobTreeLearn(zCTree<zCVob>* node) {
         for (; node; node = node->GetNextChild()) {
             CoopVobLearn(node->GetData());
+            CoopInvLearn(zDYNAMIC_CAST<oCNpc>(node->GetData()));   // u299 (NB17)
             CoopVobTreeLearn(node->GetFirstChild());
         }
     }
@@ -125,16 +166,7 @@ namespace GOTHIC_ENGINE {
         if (!w)
             return;
         CoopVobTreeLearn(w->globalVobTree.GetFirstChild());
-        if (player) {   // Gegenstaende auch dann, wenn keiner in der Welt liegt
-#if ENGINE >= Engine_G2
-            for (zCListSort<oCItem>* n = player->inventory2.inventory.next; n; n = n->next)
-                CoopVobLearn(n->data);
-#else
-            for (int c = 0; c < INV_MAX; c++)
-                for (zCListSort<oCItem>* n = player->inventory2.inventory[c].next; n; n = n->next)
-                    CoopVobLearn(n->data);
-#endif
-        }
+        CoopInvLearn(player);   // Gegenstaende auch dann, wenn keiner in der Welt liegt
     }
 
     // NULL = v lebt, sonst der Grund. strict: auch ein lebendes Objekt einer Klasse, die in der Welt nicht vorkommt, gilt als tot
@@ -314,20 +346,31 @@ namespace GOTHIC_ENGINE {
     // bisher keinen neu belegten Speicher
     int CoopMsgVobDeadCount = 0;
 
-    // vtable von oCItem aus dem ersten Gegenstand der Welt (von oCItem leitet nichts ab). SearchVobListByClass nimmt nur genau die
-    // angegebene Klasse: CoopVobVtablesBuild findet mit zCVob::classDef keine Gegenstaende, "fremde vtable" greift dort darum nicht
-    static void* CoopItemVtable() {
-        static void* vt = NULL;
-        static long long nextMs = 0;
-        const long long now = GetCurrentMs();
-        if (vt || now < nextMs || !ogame || !ogame->GetGameWorld())
-            return vt;
-        nextMs = now + 1000;
-        zCArray<zCVob*> items;
-        ogame->GetGameWorld()->SearchVobListByClass(oCItem::classDef, items, NULL);
-        if (items.GetNumInList() > 0 && items.GetSafe(0))
-            vt = *(void**)items.GetSafe(0);
-        return vt;
+    // u299 (NB17): gehoert vt zu einem Gegenstand? Unbekannte sucht der Coop hoechstens alle 5 s neu (Weltbaum und Inventare). Ist noch gar
+    // kein Gegenstand bekannt, gilt alles als bekannt
+    static bool CoopItemVtableOk(void* vt) {
+        if (std::binary_search(CoopItemVtables.begin(), CoopItemVtables.end(), vt))
+            return true;
+        if (GetCurrentMs() - CoopVobVtablesMs > 5000)
+            CoopVobVtablesBuild();
+        return CoopItemVtables.empty() || std::binary_search(CoopItemVtables.begin(), CoopItemVtables.end(), vt);
+    }
+
+    // u299 (NB17): ebenso fuer NPCs - der eigene Held gehoert immer dazu
+    bool CoopNpcVtableOk(void* vt) {
+        if ((player && vt == *(void**)player) || std::binary_search(CoopNpcVtables.begin(), CoopNpcVtables.end(), vt))
+            return true;
+        if (GetCurrentMs() - CoopVobVtablesMs > 5000)
+            CoopVobVtablesBuild();
+        return std::binary_search(CoopNpcVtables.begin(), CoopNpcVtables.end(), vt);
+    }
+
+    // u299 (NB17): ein frisch angelegter Gegenstand zeigt die Klasse der Fabrik (CreateCoopItem)
+    void CoopItemVtableLearn(oCItem* it) {
+        if (it && CoopVtableAdd(CoopItemVtables, *(void**)it)) {
+            CoopVtableAdd(CoopVobVtables, *(void**)it);
+            CoopVobVtablesItem = true;
+        }
     }
 
     void CoopMsgVobCheck(oCNpc* npc, oCMsgManipulate* msg, const char* where) {
@@ -337,7 +380,7 @@ namespace GOTHIC_ENGINE {
         int ref = 0;
         const char* why = !CoopVobPeek(msg->targetVob, &vt, &ref) ? "nicht lesbar" : ref <= 0 ? "Referenzzaehler <= 0" :
             !CoopVtableInImage(vt) ? "vtable ausserhalb des Programms" : NULL;   // u166 (P173)
-        if (!why && CoopItemVtable() && vt != CoopItemVtable())
+        if (!why && !CoopItemVtableOk(vt))   // u299 (NB17)
             why = "fremde vtable";
         if (!why)
             return;
@@ -481,7 +524,74 @@ namespace GOTHIC_ENGINE {
             CoopZbItems[CoopZbCount++] = (const void*)book->spellitems[i];
     }
 
+    // u300 (NB22, P419, Bossprobe 25.12.2026, Client, "C0000005 bei Gothic2.exe+0x20256D" = zCVob::SetVisual aus oCMag_Book::Spell_Stop): Ein Magier
+    // kam ausser Reichweite (CheckRemoveNpc -> Disable -> Interrupt -> oCMag_Book::Close), sein Zauberbuch hielt eine schon geloeschte Rune - das Buch
+    // zaehlt keinen Verweis auf seine Gegenstaende. P356 und P389 schuetzen nur den eigenen Helden. Jetzt fuer alle anderen Figuren: GT merkt sich alle
+    // 250 ms, welcher Gegenstand in wessen Buch steht. Wird einer zerstoert (Haken oCItem::~oCItem), traegt GT ihn vorher aus, wie die Engine beim
+    // Ablegen (DeRegister). Was dazwischen verschwand, nimmt die Runde selbst heraus. Allgemein (G1/G2)
+    static std::map<const void*, oCNpc*> CoopNpcBuchItems;
+
+    static void CoopNpcBuchAustragen(oCNpc* npc, int i, const void* it, const char* why, const char* trail) {
+        oCMag_Book* book = npc->mag_book;
+        const int hand = book->show_handsymbol;
+        book->DeRegister(i);
+        if (book->spellnr >= book->spells.GetNumInList())
+            book->spellnr = 0;   // sonst liest Open hinter dem Ende (P414)
+        static CoopDiagBudget budget = { 0, 0 };
+        if (CoopDiagAllow(budget, 30))
+            OthelloCompatLog("[%lld s, %s] Zauberbuch von %s: Gegenstand %p an Platz %d ausgetragen (%s; LP %d, Zauber in der Hand %d, noch %d im Buch)%s%s (P419)",
+                DiagSeconds(), DiagRole(), CoopSlotOwnerName(npc).c_str(), it, i, why, npc->GetAttribute(NPC_ATR_HITPOINTS), hand,
+                book->spells.GetNumInList(), trail ? " - Aufrufer: " : "", trail ? trail : "");
+    }
+
+    // ein Buch: lebende Gegenstaende merken, zerstoerte austragen
+    void CoopNpcBuchMerken(oCNpc* npc) {
+        oCMag_Book* book = npc && npc != player ? npc->mag_book : NULL;
+        if (!book)
+            return;
+        const int n = book->spellitems.GetNumInList();
+        if (n <= 0 || n > 64 || n != book->spells.GetNumInList())
+            return;
+        for (int i = n - 1; i >= 0; i--) {   // rueckwaerts: DeRegister(int) setzt den letzten Eintrag an die frei gewordene Stelle
+            oCItem* it = book->spellitems[i];
+            if (!it || !book->spells[i])
+                continue;
+            void* vt = NULL;
+            int ref = 0;
+            const char* why = CoopVobDeadWhy(it, &vt, &ref, false);
+            if (why)
+                CoopNpcBuchAustragen(npc, i, it, why, NULL);
+            else
+                CoopNpcBuchItems[it] = npc;
+        }
+    }
+
+    void CoopNpcBuchItemFreeing(const void* item) {
+        if (!item || IsLoadingLevel || CoopNpcBuchItems.empty())
+            return;
+        auto e = CoopNpcBuchItems.find(item);
+        if (e == CoopNpcBuchItems.end())
+            return;
+        oCNpc* npc = e->second;
+        CoopNpcBuchItems.erase(e);
+        void* vt = NULL;
+        int ref = 0;
+        if (!CoopVobPeek(npc, &vt, &ref) || ref <= 0 || !CoopNpcVtableOk(vt))
+            return;   // die Figur geht selbst, ihr Buch mit
+        oCMag_Book* book = npc->mag_book;
+        const int n = book ? book->spellitems.GetNumInList() : 0;
+        if (n <= 0 || n > 64 || n != book->spells.GetNumInList())
+            return;
+        for (int i = n - 1; i >= 0; i--)
+            if ((const void*)book->spellitems[i] == item && book->spells[i]) {
+                static char trail[1800];   // nicht auf dem Stapel - sonst liest CoopStackTrail alte Werte darin mit
+                CoopStackTrail(trail, sizeof(trail), 32);
+                CoopNpcBuchAustragen(npc, i, item, "wird zerstoert", trail);
+            }
+    }
+
     void CoopMsgItemsWorldGone() {   // LoadBegin (Plugin.cpp): die Zeiger gehoeren zur alten Welt
+        CoopNpcBuchItems.clear();   // u300 (P419)
         CoopZbCount = 0;   // u292 (P389): Zeiger gehoeren zur alten Welt
         CoopMsgItems.clear();
         CoopMsgItemInUse = NULL;
@@ -497,7 +607,7 @@ namespace GOTHIC_ENGINE {
             return;   // in der eigenen Nachricht verbraucht
         void* vt = NULL;
         int ref = 0;
-        if (!CoopVobPeek(e.npc, &vt, &ref) || ref <= 0 || vt != *(void**)player)
+        if (!CoopVobPeek(e.npc, &vt, &ref) || ref <= 0 || !CoopNpcVtableOk(vt))   // u299 (NB17)
             return;   // der NPC ist schon weg (oder an seiner Stelle liegt etwas anderes)
         zCEventManager* em = e.npc->eventManager;   // nicht GetEM: das legte eine Liste an
         bool held = false;
@@ -611,9 +721,14 @@ namespace GOTHIC_ENGINE {
         if (now < next)
             return;
         next = now + 250;
+        CoopNpcBuchItems.clear();   // u300 (P419)
+        for (auto& kv : PlayerNpcs)
+            CoopNpcBuchMerken(kv.first);
         for (zCListSort<oCNpc>* l = CoopWorldNpcListFirst(ogame->GetGameWorld()); l; l = l->next)
-            if (l->data && l->data != player && !PlayerNpcs.count(l->data))
+            if (l->data && l->data != player && !PlayerNpcs.count(l->data)) {
                 CoopScrubDeadSlots(l->data, NULL, false);
+                CoopNpcBuchMerken(l->data);
+            }
     }
 
     // --- u164 (P171): NPC mit ungueltiger Lage (NaN) -------------------------------------------------------------------------
@@ -1046,11 +1161,24 @@ namespace GOTHIC_ENGINE {
         });
     }
 
+    bool CoopSpawnListHas(oCNpc* npc);   // v43: CoopFarSync.cpp
+
+    // u300 (P416, Bossprobe New Balance 25.12.2026, Absturz beim Mitspieler): Die DLL der Mod haelt sich auf jedem PC eine unsichtbare Hilfsfigur
+    // (GIANT_RAT, 10000 LP): nie in der Welt, in keiner Spawn-Liste, vom Speichern ausgenommen; bei jedem Speichern loescht die Mod sie und legt sie
+    // neu an. GT gab ihr einen Namen und behandelte sie wie einen NPC (gemeldet, getoetet, wiederbelebt). So ein Objekt bekommt keinen. Allgemein
+    static bool CoopIstHilfsfigur(oCNpc* npc) {
+        return npc->vobLeafList.GetNum() == 0 && npc->dontWriteIntoArchive && !CoopSpawnListHas(npc);
+    }
+
+    bool CoopGestaltVerborgen(oCNpc* npc);   // u301 (NB26): CoopGestalt.cpp
+
     void BuildGlobalNpcList() {
         PluginState = "BuildGlobalNpcList";
 
         auto* list = CoopWorldNpcListFirst(ogame->GetGameWorld());
-        auto firstRun = NpcToFirstRoutineWp.size() == 0;
+        // u302 (NB36, P438): bis u301 "noch kein Tagesablauf gemerkt". In einer Welt ohne Tagesablaeufe (Insel der Wassermagier in New
+        // Balance) blieb es damit bei jedem Durchlauf der erste, und spaeter eingesetzte NPCs galten als beim Laden vorhanden.
+        const bool firstRun = !NamenErstlaufFertig;
         int diagRtnEntries = 0;
         int diagWorldNpcs = 0;
 
@@ -1067,7 +1195,8 @@ namespace GOTHIC_ENGINE {
 
             while (list) {
                 auto npc = list->data;
-                NamesCounter[string(npc->GetObjectName())] += 1;
+                if (!CoopIstHilfsfigur(npc))   // u300 (P416)
+                    NamesCounter[string(npc->GetObjectName())] += 1;
                 list = list->next;
             }
         }
@@ -1081,7 +1210,8 @@ namespace GOTHIC_ENGINE {
         for (oCNpc* npc : order) {
             diagWorldNpcs++;
 
-            if (npc->IsAPlayer() || IsCoopPlayer(npc->GetObjectName()) || IgnoredSyncNpc(npc) || NpcToUniqueNameList.count(npc))
+            if (npc->IsAPlayer() || IsCoopPlayer(npc->GetObjectName()) || IgnoredSyncNpc(npc) || NpcToUniqueNameList.count(npc) ||
+                CoopIstHilfsfigur(npc) || CoopGestaltVerborgen(npc))   // u301 (NB26): der eigene Held, solange er verwandelt ist
                 continue;
 
             auto objectName = string(npc->GetObjectName());
@@ -1119,6 +1249,7 @@ namespace GOTHIC_ENGINE {
             CoopDiagNameAssigned(uniqueName, npc, firstRun);
         }
 
+        NamenErstlaufFertig = true;
         CoopDiagListBuilt(firstRun, diagWorldNpcs, diagRtnEntries);
     }
 

@@ -367,8 +367,9 @@ namespace GOTHIC_ENGINE {
             // laeuft erst nach den Paketen), und eine Logzeile, was vorlag. Allgemein G1/G2.
             void* vt = NULL;
             int ref = 0;
-            const bool figOk = CoopVobPeek(puppet, &vt, &ref) && ref > 0 && player && vt == *(void**)player;
-            if (attacker && attacker != puppet && (!CoopVobPeek(attacker, &vt, &ref) || ref <= 0 || !player || vt != *(void**)player)) {
+            // u299 (NB17): eine Mod darf eigene NPC-Klassen haben (New Balance: oCNpcEx, zCVobTotem) - alle gelernten zaehlen
+            const bool figOk = CoopVobPeek(puppet, &vt, &ref) && ref > 0 && player && CoopNpcVtableOk(vt);
+            if (attacker && attacker != puppet && (!CoopVobPeek(attacker, &vt, &ref) || ref <= 0 || !player || !CoopNpcVtableOk(vt))) {
                 SwingLog("Figur %s: Angreifer %s ist kein lebender NPC mehr (%p) - DoDie ohne ihn", who.c_str(), an.c_str(), (void*)attacker);
                 attacker = NULL;
             }

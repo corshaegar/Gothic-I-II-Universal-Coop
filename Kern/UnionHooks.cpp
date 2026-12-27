@@ -65,6 +65,7 @@ namespace GOTHIC_ENGINE {
             Game_Loop();
             CoopDiffPulse();            // v67: Schwierigkeitsgrad (Host sendet, Kampf-EP-Konstante)
             CoopNewGamePulse();         // v91: gemeinsames neues Spiel (Intro-Abgleich aus, Platz neben dem Host, Diego-Sperre)
+            CoopNbPulse();              // u299 (NB17): New Balance - Strafe der Mod fuer gesperrte Welten
         }
         catch (std::exception& e) {
             CoopErrorLog("Game_Loop", e.what(), PluginState.c_str());
@@ -143,6 +144,7 @@ namespace GOTHIC_ENGINE {
 
     void _Game_SaveBegin() {
         if (CoopWpIsWorld()) {   // u33: Weltprozess - Gothic speichert beim Weltwechsel die alte Welt (nur Saves_CoopWelt), kein Coop
+            CoopLootSaveBegin();   // u302 (P432)
             IsSavingGame = true;
             return;
         }

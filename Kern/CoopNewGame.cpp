@@ -42,6 +42,8 @@ namespace GOTHIC_ENGINE {
     // CoopPlace.cpp (u10; bis u9 CoopSaveSyncPlaceBesideStart in CoopSaveSync.cpp)
     void CoopPlaceBesideStart();
     void CoopMoveResetPulse();
+    const std::string& CoopModStartFlag();   // u299 (NB8): Mods/CoopMods.cpp
+    int CoopSaveSyncStartStand();   // u299 (NB8): CoopSaveSync.cpp
 
 #if COOP_BUILD(NewGame)   // u3: bis u2 nur G1 - Freigabe je Engine in CoopCore.cpp
 
@@ -86,6 +88,8 @@ namespace GOTHIC_ENGINE {
     static long long NewGameLoadEndMs = 0;
     static bool NewGamePlacePending = false;
     static long long NewGameInfoUntil = 0;   // Client: bis dahin keine wichtige Info fuer den eigenen Helden (0 = aus)
+    static bool NewGameStartWait = false;   // u299 (NB8): Host - das Startgespraech der Mod laeuft noch
+    static bool NewGameStartHold = false;   // u299 (NB8): Client - wartet auf den Spielstand des Hosts
 
     static void NewGameLog(const char* fmt, ...) {
         char buf[1024];
@@ -352,7 +356,22 @@ namespace GOTHIC_ENGINE {
         NewGameLoadEndMs = 0;
         NewGamePlacePending = false;
         NewGameInfoUntil = 0;
+        NewGameStartWait = false;   // u299 (NB8)
+        NewGameStartHold = false;   // u299 (NB8)
         NewGameLog("gemeinsamer Start als %s - Intro-Abgleich an", host ? "Host" : "Mitspieler");
+    }
+
+    // u299 (NB8): Ist der Start der Mod fertig? Ohne "startFlag" im Profil (Mods ohne Startgespraech) immer.
+    static bool NewGameStartDone() {
+        const std::string& flag = CoopModStartFlag();
+        if (flag.empty() || !parser)
+            return true;
+        zCPar_Symbol* sym = parser->GetSymbol(zSTRING(flag.c_str()));
+        if (!sym)
+            return true;
+        int v = 0;
+        sym->GetValue(v, 0);
+        return v != 0;
     }
 
     // UnionHooks: Game_LoadEnd_NewGame (nach LoadEnd)
@@ -363,12 +382,29 @@ namespace GOTHIC_ENGINE {
         if (!NewGameRun.empty())   // v93: Game_LoadBegin_NewGame hat den Durchlauf geleert - jetzt der gemeinsame
             CoopSaveSyncSetRun(NewGameRun, "gemeinsames neues Spiel");
         const bool client = ClientThread && !ServerThread;
-        if (!NewGameHost && client) {
+        if (!NewGameStartDone()) {   // u299 (NB8): die Mod gibt dem Helden erst im Startgespraech seine Werte
+            if (!NewGameHost && client) {
+                NewGamePlacePending = true;
+                NewGameStartHold = true;
+                NewGameInfoUntil = NewGameLoadEndMs + 3600000;
+            }
+            else if (NewGameHost && ServerThread) {
+                NewGameStartWait = true;
+                NewGameLog("Startgespraech der Mod laeuft noch - der Mitspieler wartet, dann speichere ich den Stand");
+                ChatLog(CoopTr("Dein Mitspieler wartet, bis dein Startgespr\xE4" "ch fertig ist. Dann beginnt er mit demselben Helden.",
+                    "Your partner waits until your opening talk is done. Then they begin with the same hero."));
+            }
+        }
+        else if (!NewGameHost && client) {
             NewGamePlacePending = true;
             NewGameInfoUntil = NewGameLoadEndMs + 180000;
         }
         NewGameLog("Welt geladen nach %lld s%s", (NewGameLoadEndMs - NewGameBeginMs) / 1000,
-            NewGamePlacePending ? " - setze mich neben den Host, 3 Minuten keine wichtigen Infos (der Host spricht zuerst)" : "");
+            NewGameStartHold ? " - setze mich neben den Host, warte bis der Host das Startgespraech beendet hat"
+                : (NewGamePlacePending ? " - setze mich neben den Host, 3 Minuten keine wichtigen Infos (der Host spricht zuerst)" : ""));
+        if (NewGameStartHold)
+            ChatLog(CoopTr("Der Host f\xFC" "hrt das Startgespr\xE4" "ch. Danach beginnt ihr mit demselben Helden - bis dahin bitte nichts aufsammeln.",
+                "The host leads the opening talk. After that you both begin with the same hero - please do not collect anything until then."));
     }
 
     // UnionHooks: Game_Loop
@@ -392,9 +428,16 @@ namespace GOTHIC_ENGINE {
             CoopMoveResetPulse();   // u10: Bewegung im Bild danach zuruecksetzen - auch ohne Speichern-Modul (G2A)
         if (NewGameInfoUntil && now >= NewGameInfoUntil) {
             NewGameInfoUntil = 0;
+            NewGameStartHold = false;   // u299 (NB8)
             NewGameLog("3 Minuten vorbei - NPCs melden dem eigenen Helden wieder wichtige Infos");
         }
-        if (!IntroSyncOn && !NewGamePlacePending && !NewGameInfoUntil && !PendingMoveReset)
+        // u299 (NB8): Host - das Startgespraech ist fertig, jetzt sichert er und der Mitspieler laedt den Stand
+        if (NewGameStartWait && ServerThread && NewGameStartDone()) {
+            NewGameStartWait = false;
+            const int n = CoopSaveSyncStartStand();
+            NewGameLog("Startgespraech fertig - Stand an %d Mitspieler geschickt", n);
+        }
+        if (!IntroSyncOn && !NewGamePlacePending && !NewGameInfoUntil && !NewGameStartWait && !PendingMoveReset)
             NewGameActive = false;
     }
 
@@ -403,6 +446,7 @@ namespace GOTHIC_ENGINE {
             return false;
         if (!ClientThread || ServerThread) {   // Verbindung weg - nicht mehr warten
             NewGameInfoUntil = 0;
+            NewGameStartHold = false;   // u299 (NB8)
             return false;
         }
         return GetCurrentMs() < NewGameInfoUntil;
@@ -411,8 +455,32 @@ namespace GOTHIC_ENGINE {
     void CoopNewGameDialogEnded(const std::string& by, const std::string& npc) {
         if (!NewGameInfoUntil)
             return;
+        if (NewGameStartHold)   // u299 (NB8): der wartende Mitspieler wird erst durch den Stand des Hosts frei
+            return;
         NewGameInfoUntil = 0;
         NewGameLog("%s hat das erste Gespr" "\xE4" "ch beendet (%s) - NPCs melden dem eigenen Helden wieder wichtige Infos", by.c_str(), npc.c_str());
+    }
+
+    // u299 (NB8): der Mitspieler hat den Spielstand des Hosts geladen und beginnt mit dessen Helden
+    void CoopNewGameStandLoaded() {
+        if (!NewGameStartHold)
+            return;
+        NewGameStartHold = false;
+        NewGameInfoUntil = 0;
+        NewGameLog("Stand des Hosts geladen - der Mitspieler beginnt mit demselben Helden");
+    }
+
+    // u299 (NB8): solange der Mitspieler auf den Stand des Hosts wartet (Verbindung noch da)
+    bool CoopNewGameStartHold() {
+        return NewGameStartHold && CoopNewGameInfoBlocked();
+    }
+
+    // u299 (NB8): laeuft das Startgespraech der Mod noch? (Host: er darf noch nicht sichern)
+    bool CoopNewGameStartPending(std::string& why) {
+        if (NewGameStartDone())
+            return false;
+        why = CoopTr("das Startgespr\xE4" "ch ist noch nicht fertig", "the opening talk is not finished yet");
+        return true;
     }
 
 #else   // Modul in dieser Engine nicht freigegeben (CoopModulesReport)
@@ -428,6 +496,9 @@ namespace GOTHIC_ENGINE {
     void CoopNewGamePulse() {}
     bool CoopNewGameInfoBlocked() { return false; }
     void CoopNewGameDialogEnded(const std::string&, const std::string&) {}
+    void CoopNewGameStandLoaded() {}   // u299 (NB8)
+    bool CoopNewGameStartHold() { return false; }   // u299 (NB8)
+    bool CoopNewGameStartPending(std::string&) { return false; }   // u299 (NB8)
     void CoopVideoSkipForAutotest() {}   // u170
 #endif
 }

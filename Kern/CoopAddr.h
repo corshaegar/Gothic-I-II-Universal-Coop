@@ -29,6 +29,7 @@ namespace GOTHIC_ENGINE {
         static const uint oCNpc_EV_Output                  = COOP_ENGINE_SWITCH(0x006B1A70, 0x006E5CA0, 0x006F88C0, 0x007576F0);   // oCNpc::int EV_Output( oCMsgConversation* ) - Haken Dialogzeile (D3; CoopDialogSync.cpp)
         static const uint oCNpc_EV_OutputSVM               = COOP_ENGINE_SWITCH(0x006B15A0, 0x006E5750, 0x006F83C0, 0x007571F0);   // oCNpc::int EV_OutputSVM( oCMsgConversation* ) - Haken SVM-Zeile (D3)
         static const uint oCNpc_AssessTalk_S               = COOP_ENGINE_SWITCH(0x006B5F50, 0x006EA7E0, 0x006FD910, 0x0075C890);   // oCNpc::int AssessTalk_S( oCNpc* ) - Haken Ansprech-Sperre (D3)
+        static const uint oCNpc_AssessEnemy_S              = COOP_ENGINE_SWITCH(0x006B4090, 0x006E8780, 0x006FB9D0, 0x0075A940);   // oCNpc::int AssessEnemy_S( oCNpc* ) - Haken Friedensregeln je Held (u302, P427; nur G2A)
         static const uint oCNpc_States_DoAIState           = COOP_ENGINE_SWITCH(0x006C5C60, 0x006FB5B0, 0x0070DC40, 0x0076D1A0);   // oCNpc_States::int DoAIState() - Haken Tagesablauf anhalten (D3)
         static const uint oCInformationManager_OnInfo      = COOP_ENGINE_SWITCH(0x0072D560, 0x0076BB30, 0x00779070, 0x00662290);   // oCInformationManager::void __fastcall OnInfo( oCInfo* ) - Haken Dialog-Fortschritt (D4)
         static const uint oCInformationManager_OnChoice    = COOP_ENGINE_SWITCH(0x0072DC70, 0x0076C2A0, 0x00779780, 0x006629A0);   // oCInformationManager::void __fastcall OnChoice( oCInfoChoice* ) - Haken Dialog-Fortschritt (D4)
@@ -61,6 +62,7 @@ namespace GOTHIC_ENGINE {
         static const uint CGameManager_MenuEnabled         = COOP_ENGINE_SWITCH(0x00429140, 0x0042BDF0, 0x0042A7D0, 0x0042AAF0);   // CGameManager::int MenuEnabled( int& ) - direkt: darf das Esc-Menue jetzt auf? (wie CGameManager::HandleEvent G2A 0x0042AE77; u226)
         static const uint CGameManager_HandleEvent         = COOP_ENGINE_SWITCH(0x004293C0, 0x0042C030, 0x0042AA30, 0x0042AD50);   // CGameManager::int HandleEvent( int ) - Haken Hilfe-/Fenster-Taste wie Esc, ausserhalb des Zeichnens (u226, P265/P266; CoopKeys.cpp)
         static const uint CGameManager_Write_Savegame      = COOP_ENGINE_SWITCH(0x00428790, 0, 0x00429FB0, 0x0042A2D0);            // CGameManager::void Write_Savegame( int ) - Haken: eigenes Speichern nur, wenn der Mitspieler mitspeichern kann (u237, P282; CoopSaveSync.cpp); G1A nicht im SDK
+        static const uint CGameManager_Read_Savegame       = COOP_ENGINE_SWITCH(0x00428B50, 0, 0x00429D20, 0x0042A040);            // CGameManager::void Read_Savegame( int ) - Haken Schnellladen (u302, P428; nur G2A)
         static const uint oCMobContainer_Open              = COOP_ENGINE_SWITCH(0x006843D0, 0x006B3FA0, 0x006C8470, 0x00726500);   // oCMobContainer::void Open( oCNpc* ) - Haken Truhe oeffnen (E1; CoopWorldSync.cpp)
         static const uint oCMobContainer_Close             = COOP_ENGINE_SWITCH(0x00684490, 0x006B4080, 0x006C85B0, 0x00726640);   // oCMobContainer::void Close( oCNpc* ) - Haken Truhe schliessen (E1)
         static const uint oCWorld_GetClassDef              = COOP_ENGINE_SWITCH(0x006D5EA0, 0x0070D850, 0x0071F500, 0x0077EF40);   // oCWorld::zCClassDef* _GetClassDef() const - Pruefung oCWorld-vtable Platz 0 (E2)
@@ -118,6 +120,8 @@ namespace GOTHIC_ENGINE {
         static const uint zCCSPlayer_StartOutputUnit       = COOP_ENGINE_SWITCH(0x0041D2E0, 0x0041F250, 0x0041D520, 0x0041D850);   // zCCSPlayer::zCCSCutsceneContext* StartOutputUnit( int, zCVob* ) - Haken ebenso (A19)
         static const uint zCCSPlayer_CreateNewOutputUnit   = COOP_ENGINE_SWITCH(0x0041D000, 0x0041EF20, 0x0041D210, 0x0041D540);   // zCCSPlayer::zCCSCutsceneContext* CreateNewOutputUnit( int, zCVob* ) - Haken ebenso (A19)
         static const uint oCNpc_States_StartAIState        = COOP_ENGINE_SWITCH(0x006C5490, 0x006FAC30, 0x0070D2E0, 0x0076C840);   // oCNpc_States::int StartAIState( int, int, int, float, int ) - Haken StartAIState(int, ...) (C13/C21; Hooks.cpp)
+        static const uint zCParser_CallFunc = 0x007929F0;   // zCParser::void* __cdecl CallFunc( int, ... ) - u299 (NB11): Haken auf die Skript-Rueckrufe der Mod (Mods\ModNewBalance.cpp); G1/G1A/G2 nicht bestimmt
+        static const uint oCSpawnManager_SummonNpc         = COOP_ENGINE_SWITCH(0x006D0350, 0x00706E40, 0x00719160, 0x00778A20);   // oCSpawnManager::oCNpc* SummonNpc( int, zVEC3 const&, float ) - u299 (NB14): Wesen ohne Skript-External
         static const uint oCNpc_DisablePerception          = COOP_ENGINE_SWITCH(0x006B7A40, 0x006EC4A0, 0x006FF3E0, 0x0075E360);   // oCNpc::void DisablePerception( int ) - Haken Wahrnehmungen vor dem Abschalten sichern (u188, P189, Hooks.cpp)
         static const uint oCNpc_CanUse                     = COOP_ENGINE_SWITCH(0x0068EF00, 0x006BFB50, 0x006D3500, 0x007319B0);   // oCNpc::int CanUse( oCItem* ) - Haken-Reihenfolge (B3; OthelloHookOrder.cpp)
 
@@ -159,6 +163,12 @@ namespace GOTHIC_ENGINE {
         // u8b: zCInput_Win32::GetKey (SDK) - nur G2A gebraucht: dort nimmt GT Gothics Linksklick-Code 0x20C aus den Menues,
         // solange GT die Klicks steuert (wie in G1 der Merker zCInputCallback_prevMouseLeft). G1: 0 = kein Haken.
         static const uint zCInput_Win32_GetKey             = COOP_ENGINE_SWITCH(0, 0, 0, 0x004D5370);
+        // u298 (P410, P411): Maus in Inventar/Handel (CoopMenuMouse.cpp), G1A/G2 aus Names_G1A.hpp/Names_G2.hpp (gleiche Signatur)
+        static const uint oCItemContainer_Draw             = COOP_ENGINE_SWITCH(0x00667660, 0x00695040, 0x006A9BC0, 0x007076B0);   // oCItemContainer::virtual void Draw() - u298 (P410): Felder je Behaelter erfassen
+        static const uint oCItem_RenderItemView            = COOP_ENGINE_SWITCH(0x00672F70, 0x006A0A20, 0x006B5A30, 0x00713AC0);   // oCItem::void RenderItem( zCWorld*, zCViewBase*, float ) - u298 (P410): Feldlage
+        static const uint zCViewDraw_Render                = COOP_ENGINE_SWITCH(0x007535D0, 0x00795A80, 0x007A0330, 0x006900E0);   // zCViewDraw::void __fastcall Render() - u298 (P410): Zeiger nach den Dialogen zeichnen
+        static const uint zCTexture_Load                   = COOP_ENGINE_SWITCH(0x005C8AF0, 0x005E73B0, 0x005EC8F0, 0x005F36A0);   // zCTexture::static zCTexture* Load( zSTRING&, int ) - u298 (P411): nur unter Othello
+        static const uint zCClassDef_ObjectDeleted         = COOP_ENGINE_SWITCH(0x0058B4A0, 0x005A69D0, 0x005A5A70, 0x005AAFD0);   // zCClassDef::static void ObjectDeleted( zCObject*, zCClassDef* ) - Haken nur mit -coopweltstoff (u298b, P454)
         // zCMenu::FrameCallback (Funktionszeiger) - zCMenu::Render (G1 +0x45 0x004D0DE5, G2A +0x56 0x004DDC76)
         static const uint zCMenu_frameCallback             = COOP_ENGINE_SWITCH(0x0086D3F4, 0, 0, 0x008D1E84);
         // zMDL_NODE_NAME_HEAD (zSTRING "BIP01 HEAD") - oCAIHuman::DoAI "push" (G1 0x00615BE4, G2A 0x0069BD11/0x0069BE1D);

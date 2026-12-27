@@ -1,7 +1,7 @@
 # Gothic-I-II-Universal-Coop
 
 **Co-op multiplayer for Gothic 1 and Gothic 2 Night of the Raven and their mods – Othello (Gothic 1), Legend of Ahssun,
-The Chronicles of Myrtana: Archolos and Xeres' Rückkehr (Gothic 2) are supported.** Two or more players experience
+The Chronicles of Myrtana: Archolos, Xeres' Rückkehr and New Balance (Gothic 2) are supported.** Two or more players experience
 the same story together: world, NPCs, fights, dialogues, diary, chests and saves are kept in sync between the PCs. A Union
 plugin based on [GothicCoop / Gothic Together](https://gitlab.com/gothiccoop/gothiccoop) (AGPL-3.0), successor of the
 [Othello Coop](https://github.com/corshaegar/Othello-Coop).
@@ -15,16 +15,17 @@ plugin based on [GothicCoop / Gothic Together](https://gitlab.com/gothiccoop/got
 
 ## Versions
 
-Project version **0.12.0** – for each game/mod the coop version (it only goes up when something changes for that game):
+Project version **0.13.0** – for each game/mod the coop version (it only goes up when something changes for that game):
 
 | Game / mod | Coop version |
 |---|---|
-| Gothic I | u297 |
-| Gothic II | u297 |
-| Othello | u297 |
-| Legend of Ahssun | u297 |
-| The Chronicles of Myrtana: Archolos | u297 |
-| Xeres' Rückkehr | u297 |
+| Gothic I | u306 |
+| Gothic II | u306 |
+| Othello | u306 |
+| Legend of Ahssun | u306 |
+| The Chronicles of Myrtana: Archolos | u306 |
+| Xeres' Rückkehr | u306 |
+| New Balance | u306 |
 
 **Both PCs need the same coop version** – it is compared when connecting. It is shown at the bottom of the main menu
 ("GothicCoop uNN"). Changes per version: [`CHANGELOG.md`](CHANGELOG.md) (German: [`CHANGELOG.de.md`](CHANGELOG.de.md)).
@@ -33,7 +34,7 @@ Project version **0.12.0** – for each game/mod the coop version (it only goes 
 **Games and mods**
 - **One coop for all:** one DLL per engine with the scripts of all variants. If the mod changes (GothicStarter, Othello added
   or removed), the coop switches by itself at start (log "Skript-Weiche") – no new installation needed.
-- **Supported mods:** Othello (Gothic 1), Legend of Ahssun, The Chronicles of Myrtana: Archolos and Xeres' Rückkehr (Gothic 2) with their own profile. Other mods started with
+- **Supported mods:** Othello (Gothic 1), Legend of Ahssun, The Chronicles of Myrtana: Archolos, Xeres' Rückkehr and New Balance (Gothic 2) with their own profile. Other mods started with
   `-game:<ini>` are detected; what they need comes from a profile file (see [Settings](#settings)).
 
 **Basic sync**
@@ -48,7 +49,9 @@ Project version **0.12.0** – for each game/mod the coop version (it only goes 
 - **COOP difficulty:** damage, enemy health and combat experience are adjustable; the host sets them.
 - **Down instead of dead** (u282): whoever is killed by an enemy in co-op stays down unconscious until nobody near a coop player is
   fighting any more or the partner picks them up (Shift+F4, 4 seconds). If everyone is down, everyone really dies, and the host
-  loads the last joint save after 5 seconds. Drowning, falls and script deaths stay death.
+  loads the last joint save after 5 seconds. This also covers poison, fire and area attacks while a fight is going on nearby (u303).
+  Drowning, falls and script deaths stay death.
+- **Transformed heroes** (u301): the partner sees the animal, and its hits count.
 - **No damage between players** (u296); in combat the partner cannot be targeted (u297).
 - **The partner's shots** are visible on your own PC too (u279, as a picture only).
 - **NPCs react to the client** (u293): to attacks, breaking into houses and drawn weapons – for this the client's PC takes the NPC
@@ -59,7 +62,8 @@ Project version **0.12.0** – for each game/mod the coop version (it only goes 
   both. Story videos play for both; if one player skips, the video ends for both.
 - **Guilds per hero:** guild dialogues are only shared between heroes of the same guild (including the reward). Guild
   progress (values, dialogues, diary topics, NPC attitudes from guild quests and joining) stays with your own hero, also
-  when loading together.
+  when loading together. If the heroes belong to different guilds, the world contains everything for the tasks of both guilds (u303,
+  Gothic 2).
 - What a dialogue changes on NPCs (daily routine, attitude, protection, guild, inventory such as merchant goods) applies to
   both; so do teleports, script deaths and removals of NPCs, also when a dialogue on the client triggers them.
 - Script events (items from scripts, spawns, time of day and game day) come from the host. NPCs and items that a script on the
@@ -110,7 +114,8 @@ Project version **0.12.0** – for each game/mod the coop version (it only goes 
 
 **Controls**
 - **COOP menu** in the main menu: character, appearance (also "like an NPC") with 3D preview, connecting via IP or **Steam**
-  (friends list, invitations), save list. Mouse in all Gothic menus. German and English.
+  (friends list, invitations), save list. Mouse in all Gothic menus as well as in the inventory, at chests, when looting
+  and when trading (u298). German and English.
 - In the Esc menu "Choose save" and "Main menu" (back to the start screen without restarting).
 - **Menus without pause** (u284): in co-op the world keeps running while a menu is open (Esc menu, diary, character screen,
   coop window); your own hero rests meanwhile. **Emergency key** (Shift+F8, u283): ends a stuck dialogue or frees a hero who is
@@ -123,14 +128,21 @@ Project version **0.12.0** – for each game/mod the coop version (it only goes 
 
 ## Test status
 
+**Version 0.13.0 (u306):** All seven games and mods in the table were checked in automated test runs, host and client on one PC.
+The full runs took place on 27 Dec 2026 with a preliminary build of u306, in Legend of Ahssun with the finished version. Afterwards the last
+three fixes were checked individually in Gothic 1, Gothic 2 and New Balance. In Gothic 1 and Gothic 2, host and client also ran together with
+exactly the DLLs of this release: connecting, walking, drawing a weapon, striking, inventory with co-op chest. This version has not been
+played by hand on two PCs yet.
+
 | | Status |
 |---|---|
-| **Gothic 2 Night of the Raven** (2.6) | Main game of development. Automated test run on one PC (host and client) with the development DLL u200 (the release packages are built from the same source and were not tested separately): guilds, coop inventory, chests, doors, mechanisms, triggers, items of NPCs, saving and loading host 110 OK, client 109 OK, 0 errors (7 and 8 steps only on the other side); separate worlds and world process (u199) host 60 OK, client 55 OK, 0 errors. Long automated runs with check rounds (comparing both sides), by now up to the end of the game (with boosted health, so not a real test of the fights) – mostly without deviation, occasionally single deviations. The general changes of u201 to u217 were tested in the runs of Legend of Ahssun and Archolos, not again in Gothic 2 itself. The coop inventory has mainly been tested automatically; a play test with two people over a real network is still outstanding. With u237 (0.10.0): automated worlds test on one PC (connecting, separate worlds, world process, saving and loading together, teleport) host 60 OK, client 56 OK, 0 errors; saving only together checked in the log ("cannot save right now: loading / dialogue", then "can save again"). With u238 (0.10.1) the same worlds test again host 60 OK, client 56 OK, 0 errors; the teleport rune went into the spell book after loading on both PCs. |
-| **Gothic 1** (1.08k, Steam/GOG) | Last tested with exactly the release DLL of 0.6.0 (u197): guilds, coop inventory, doors, items of NPCs, saving and loading host 84 OK, client 82 OK, 1 error each in the test tool itself (a diagnosis step looked for the apple under its Gothic 2 name, fixed in u198) – 31 and 33 steps skipped, the test save has no chest and no suitable lever or trigger; separate worlds and world process host 55 OK, client 50 OK, 0 errors (4 and 9 skipped). The general changes of u198 to u217 (joining only with the same game, scripts of the client, companions, spells of the partner, trade, sleeping on the client, the dead after a world change, loading, safeguards against dialogue locks) have not been tested in Gothic 1 yet. Levers and triggers have not been tested in play in Gothic 1 yet. Last played by hand with u44; the additions since then (coop inventory, mission items, mechanisms, triggers) have not been tested by hand or over a real network. |
-| **Othello** 4.x (Gothic 1) | Last tested with exactly the release DLL of 0.6.0 (u197), started with the Gothic 1 scripts (the script switch changed to Othello at start): guilds, coop inventory, chests, doors, mechanisms, triggers, items of NPCs, saving and loading host 99 OK, client 97 OK, 4 errors each – 3 at one gate (see below), 1 in the test tool itself (fixed in u198); separate worlds and world process host 55 OK, client 50 OK, 0 errors. The general changes of u198 to u217 have not been tested in Othello yet. Last played by hand with Othello Coop v106 (= Othello Coop 0.1.2); the general changes have been added since. With u242 (0.10.3): automated run of 40 minutes on 9 Nov 2026 without a crash – the client's fights work again (13 of 13 with hits; before, the client hit nothing in 9 of 10 fights), one swing every 0.26 s on average, as in Gothic 2. For 0.12.0 (u274–u297) Othello was played by hand, host and client, also over the internet (16–19 Nov 2026, versions up to u292); most of the changes come from that. u293 to u297 have not been checked in play yet. |
-| **Legend of Ahssun** 1.2.0 (Gothic 2) | Own profile in the Gothic 2 DLL – the same coop as for Gothic 2, no separate package. Before u199 all 3,914 of the mod's own script functions were read and every serious finding was checked against the code; since u200 also all value proposals, all NPC states that address the hero and all world-init guards. Full automated test run with a save of the mod (development DLL u204): host 240 OK, client 236 OK, 0 errors – the dead meatbug after entering a world is fixed (u203); loading together, world change, world process and watch window passed. Plus automated runs in the mod since u170. Since 0.8.0 (u211–u217): seven one-hour automated runs on 8 Nov 2026 – no crash, one hang during a world change in the second run (a hang diagnosis was added in u213, no hang since); enlarged monsters no longer fly above their place on the client (u214/u215); final check rounds of the last five runs 0 errors (host 31 OK, client 25–31 OK). With u238 (0.10.1): a 40-minute automated run on 9 Nov 2026 without a crash, final check rounds host 31 OK, client 31 OK, 0 errors. |
-| **The Chronicles of Myrtana: Archolos** (Gothic 2) | New in 0.8.0: own profile in the Gothic 2 DLL (detected by `Data\KM_Scripts.mod`), the same coop as for Gothic 2, no separate package. Fixed for it: a crash on the first save, the prologue on the ship not finishing in co-op, and per-PC values of the mod (screen fades, distance warnings, cutscene counters). Tested in long automated test runs on one PC (host and client, both heroes played automatically): about 7 hours in total without a crash; check rounds without errors except in one session (weapon mode and animation of nearby NPCs). Played so far in these runs: the prologue and chapter 1 up to Silbach (Rupert's escort). Since 0.8.0 (u211–u217) fixed for it: a crash when loading saves made during a screen fade, NPCs that no longer talked to the hero after a screen fade that never ended (u217), enlarged monsters flying high above their place on the client; plus a safeguard against a dialogue lock after interrupted conversations (derived from the mod scripts, not triggered in the runs). Seven one-hour automated runs on 8 Nov 2026: no crash, final check rounds 0 errors (host 25–31 OK, client 25–31 OK). Since 0.9.1 (u218–u237) fixed for it: scenes and cutscenes of the prologue on the ship (the captain no longer stays behind the grate), trialogs (speaker, order and positions of the NPCs for the partner), heads turning the same way, both PCs saving at the same moment – checked in automated runs with recordings on 9 Nov 2026. 0.10.0 and 0.10.1 crashed on every save in Archolos (fixed in u239), and the end of the prologue on the ship could hang when the client's part of the scene ran ahead (fixed in u240). Both checked in automated runs on 9 Nov 2026 with the client joining during the prologue: start save and joint saves, the end of the prologue on both PCs, the heroes reached the beach. With u243 (0.10.3) the whole prologue ran through again with the client joining during it – the captain's scene in the right order, then the final scene – without a crash. From 0.11.0 the installer also installs into Archolos – up to 0.10.3 it refused the folder because Archolos ships the addon world only as an empty file. Coop over Steam stays off in Archolos (the mod brings its own Steam integration) – connect over IP there. Also fixed in 0.11.0 (found in test runs): an NPC that stopped in the middle of a conversation, and duplicate NPCs after a script had inserted an NPC (Ana and Lea). Fixed in 0.11.1 from the logs of two players: started from Steam (`-game:TheChroniclesOfMyrtana.ini`), Archolos now gets its own profile as well – before, the coop treated it as an unknown mod there; and the host's game no longer freezes every 5 seconds (caused by an old diagnostic, in every game). Neither has been tested in a run yet. For 0.12.0 players played Archolos by hand over the internet (versions up to u295); their logs led to the fixes in u296 (arrows, spells between players, enemy magic, doors, world process without GD3D11). u296 and u297 have not been checked in play yet. |
-| **Xeres' Rückkehr** 1.0.9 (Gothic 2) | New in 0.11.0: own profile in the Gothic 2 DLL (started with `-game:Xeres.ini`), the same coop as for Gothic 2, no separate package. Before that, all 6,583 script functions of the mod were read and every serious finding was checked against the code. Each hero keeps their poisons, diseases, training, god bonus, transformations and perks; the scene counters, the mine cart ride and the mod's settings apply per PC. Fixed in general along the way: pointer checks above 2 GB (world changes, the pass into the Valley of Mines, the doors of the spider burrow, mine carts, chests) and a crash when arrows hit you with blood splatter on while the Union Toolkit is present. Automated test run with a new game on one PC (host and client): with u250 host 57 OK, client 53 OK, 0 errors; with u252 also a staged hit from a bow on host and client – no crash, the blood splatter shows the real damage. In the runs with u252, two steps for entering the partner's world failed because the joint save before them was skipped (the PC was under heavy load at the time); the cause is still open. The story has not been played through yet. Both should choose the same difficulty and autosave in the menu. Without the coop, the fixes are available as a separate package: [Xeres-Fixes](https://github.com/corshaegar/Xeres-Fixes). |
+| **Gothic 2 Night of the Raven** (2.6) | Main game of development. Automated test run on one PC (host and client) with the development DLL u200 (the release packages are built from the same source and were not tested separately): guilds, coop inventory, chests, doors, mechanisms, triggers, items of NPCs, saving and loading host 110 OK, client 109 OK, 0 errors (7 and 8 steps only on the other side); separate worlds and world process (u199) host 60 OK, client 55 OK, 0 errors. Long automated runs with check rounds (comparing both sides), by now up to the end of the game (with boosted health, so not a real test of the fights) – mostly without deviation, occasionally single deviations. The general changes of u201 to u217 were tested in the runs of Legend of Ahssun and Archolos, not again in Gothic 2 itself. The coop inventory has mainly been tested automatically; a play test with two people over a real network is still outstanding. With u237 (0.10.0): automated worlds test on one PC (connecting, separate worlds, world process, saving and loading together, teleport) host 60 OK, client 56 OK, 0 errors; saving only together checked in the log ("cannot save right now: loading / dialogue", then "can save again"). With u238 (0.10.1) the same worlds test again host 60 OK, client 56 OK, 0 errors; the teleport rune went into the spell book after loading on both PCs. With u306 (0.13.0): full automated test run on 27 Dec 2026 without a crash, host 267 OK, client 261 OK, 1 error each (a safeguard against invalid memory addresses did not always work); it is fixed, and the step passed on both sides with the finished version. |
+| **Gothic 1** (1.08k, Steam/GOG) | Last tested with exactly the release DLL of 0.6.0 (u197): guilds, coop inventory, doors, items of NPCs, saving and loading host 84 OK, client 82 OK, 1 error each in the test tool itself (a diagnosis step looked for the apple under its Gothic 2 name, fixed in u198) – 31 and 33 steps skipped, the test save has no chest and no suitable lever or trigger; separate worlds and world process host 55 OK, client 50 OK, 0 errors (4 and 9 skipped). The general changes of u198 to u217 (joining only with the same game, scripts of the client, companions, spells of the partner, trade, sleeping on the client, the dead after a world change, loading, safeguards against dialogue locks) have not been tested in Gothic 1 yet. Levers and triggers have not been tested in play in Gothic 1 yet. With u306 (0.13.0): full automated test run on 27 Dec 2026 without a crash, host 215 OK, client 222 OK, 1 and 2 errors: the same as in Gothic 2, and on the client a check that was too strict. Both are fixed, and the steps passed on both sides with the finished version. Last played by hand with u44; the additions since then (coop inventory, mission items, mechanisms, triggers) have not been tested by hand or over a real network. |
+| **Othello** 4.x (Gothic 1) | Last tested with exactly the release DLL of 0.6.0 (u197), started with the Gothic 1 scripts (the script switch changed to Othello at start): guilds, coop inventory, chests, doors, mechanisms, triggers, items of NPCs, saving and loading host 99 OK, client 97 OK, 4 errors each – 3 at one gate (see below), 1 in the test tool itself (fixed in u198); separate worlds and world process host 55 OK, client 50 OK, 0 errors. The general changes of u198 to u217 have not been tested in Othello yet. Last played by hand with Othello Coop v106 (= Othello Coop 0.1.2); the general changes have been added since. With u242 (0.10.3): automated run of 40 minutes on 9 Nov 2026 without a crash – the client's fights work again (13 of 13 with hits; before, the client hit nothing in 9 of 10 fights), one swing every 0.26 s on average, as in Gothic 2. For 0.12.0 (u274–u297) Othello was played by hand, host and client, also over the internet (16–19 Nov 2026, versions up to u292); most of the changes come from that. u293 to u297 have not been checked in play yet. With u306 (0.13.0): full automated test run on 27 Dec 2026 without a crash, host 252 OK, client 241 OK, 3 and 6 errors – three on each side concern the known gate (see below), the other three on the client happened because the spot for the test NPCs was in the water. |
+| **Legend of Ahssun** 1.2.0 (Gothic 2) | Own profile in the Gothic 2 DLL – the same coop as for Gothic 2, no separate package. Before u199 all 3,914 of the mod's own script functions were read and every serious finding was checked against the code; since u200 also all value proposals, all NPC states that address the hero and all world-init guards. Full automated test run with a save of the mod (development DLL u204): host 240 OK, client 236 OK, 0 errors – the dead meatbug after entering a world is fixed (u203); loading together, world change, world process and watch window passed. Plus automated runs in the mod since u170. Since 0.8.0 (u211–u217): seven one-hour automated runs on 8 Nov 2026 – no crash, one hang during a world change in the second run (a hang diagnosis was added in u213, no hang since); enlarged monsters no longer fly above their place on the client (u214/u215); final check rounds of the last five runs 0 errors (host 31 OK, client 25–31 OK). With u238 (0.10.1): a 40-minute automated run on 9 Nov 2026 without a crash, final check rounds host 31 OK, client 31 OK, 0 errors. With u306 (0.13.0): full automated test run on 27 Dec 2026 with the finished version without a crash, host 246 OK, client 254 OK, 4 and 3 errors. Five of them happened because the client was in a cutscene during the checks; in addition, the attitude of one of 1,803 NPCs differed on both sides. |
+| **The Chronicles of Myrtana: Archolos** (Gothic 2) | New in 0.8.0: own profile in the Gothic 2 DLL (detected by `Data\KM_Scripts.mod`), the same coop as for Gothic 2, no separate package. Fixed for it: a crash on the first save, the prologue on the ship not finishing in co-op, and per-PC values of the mod (screen fades, distance warnings, cutscene counters). Tested in long automated test runs on one PC (host and client, both heroes played automatically): about 7 hours in total without a crash; check rounds without errors except in one session (weapon mode and animation of nearby NPCs). Played so far in these runs: the prologue and chapter 1 up to Silbach (Rupert's escort). Since 0.8.0 (u211–u217) fixed for it: a crash when loading saves made during a screen fade, NPCs that no longer talked to the hero after a screen fade that never ended (u217), enlarged monsters flying high above their place on the client; plus a safeguard against a dialogue lock after interrupted conversations (derived from the mod scripts, not triggered in the runs). Seven one-hour automated runs on 8 Nov 2026: no crash, final check rounds 0 errors (host 25–31 OK, client 25–31 OK). Since 0.9.1 (u218–u237) fixed for it: scenes and cutscenes of the prologue on the ship (the captain no longer stays behind the grate), trialogs (speaker, order and positions of the NPCs for the partner), heads turning the same way, both PCs saving at the same moment – checked in automated runs with recordings on 9 Nov 2026. 0.10.0 and 0.10.1 crashed on every save in Archolos (fixed in u239), and the end of the prologue on the ship could hang when the client's part of the scene ran ahead (fixed in u240). Both checked in automated runs on 9 Nov 2026 with the client joining during the prologue: start save and joint saves, the end of the prologue on both PCs, the heroes reached the beach. With u243 (0.10.3) the whole prologue ran through again with the client joining during it – the captain's scene in the right order, then the final scene – without a crash. From 0.11.0 the installer also installs into Archolos – up to 0.10.3 it refused the folder because Archolos ships the addon world only as an empty file. Coop over Steam stays off in Archolos (the mod brings its own Steam integration) – connect over IP there. Also fixed in 0.11.0 (found in test runs): an NPC that stopped in the middle of a conversation, and duplicate NPCs after a script had inserted an NPC (Ana and Lea). Fixed in 0.11.1 from the logs of two players: started from Steam (`-game:TheChroniclesOfMyrtana.ini`), Archolos now gets its own profile as well – before, the coop treated it as an unknown mod there; and the host's game no longer freezes every 5 seconds (caused by an old diagnostic, in every game). Neither has been tested in a run yet. For 0.12.0 players played Archolos by hand over the internet (versions up to u295); their logs led to the fixes in u296 (arrows, spells between players, enemy magic, doors, world process without GD3D11). u296 and u297 have not been checked in play yet. With u306 (0.13.0): full automated test run on 27 Dec 2026 without a crash, host 257 OK, client 254 OK, 0 errors. |
+| **Xeres' Rückkehr** 1.0.9 (Gothic 2) | New in 0.11.0: own profile in the Gothic 2 DLL (started with `-game:Xeres.ini`), the same coop as for Gothic 2, no separate package. Before that, all 6,583 script functions of the mod were read and every serious finding was checked against the code. Each hero keeps their poisons, diseases, training, god bonus, transformations and perks; the scene counters, the mine cart ride and the mod's settings apply per PC. Fixed in general along the way: pointer checks above 2 GB (world changes, the pass into the Valley of Mines, the doors of the spider burrow, mine carts, chests) and a crash when arrows hit you with blood splatter on while the Union Toolkit is present. Automated test run with a new game on one PC (host and client): with u250 host 57 OK, client 53 OK, 0 errors; with u252 also a staged hit from a bow on host and client – no crash, the blood splatter shows the real damage. In the runs with u252, two steps for entering the partner's world failed because the joint save before them was skipped (the PC was under heavy load at the time); the cause is still open. The story has not been played through yet. Both should choose the same difficulty and autosave in the menu. Without the coop, the fixes are available as a separate package: [Xeres-Fixes](https://github.com/corshaegar/Xeres-Fixes). With u306 (0.13.0): full automated test run on 27 Dec 2026 without a crash, host 266 OK, client 262 OK, 0 and 1 errors: if you load a save while both of you are in different worlds, two values of the mod can differ until you next load together. |
+| **New Balance** (Gothic 2, as of 8 Oct 2026, also with the hotfix of 15 Oct 2026) | New in 0.13.0: own profile in the Gothic 2 DLL (detected by `Data\AB_Scripts.vdf`), the same coop as for Gothic 2, no separate package. Before that, all scripts of the mod were read and the serious findings were checked against the code. Full automated test run on one PC (host and client) with u306 on 27 Dec 2026: host 281 OK, client 279 OK, 2 and 0 errors, no crash (19 and 23 steps skipped). Both errors are fixed and were checked again with the finished version: after changing back from an animal, the hero's sync stalled for a few seconds, and an undead that had just appeared attacked your partner despite the potion that keeps the undead peaceful. In addition, the versions before it (u300 to u303) went through about 1,600 dialogues and events in 14 worlds, comparing their effects on both PCs, and through boss fights led by the host and by the client in turn. Not tested yet: playing by hand on two PCs, long quest lines, arena fights for two and the complete ritual of the Water Mages. Please back up your saves before the first joint game. |
 | **Other mods** | Gothic 1/2 with other mods can be installed; the installer shows the mods in the folder. The coop's foundation runs; whatever adjustments a mod needs come from a profile file (see [Settings](#settings)). Not specifically tested. |
 
 Known limits:
@@ -139,6 +151,8 @@ Known limits:
 - Watch window and 3D preview need the **coop renderer** (GD3D11 v17.9.7 + coop patch) and a CPU with AVX2.
 - "Join via IP" needs an open **UDP port 9955** on the host (router forwarding/firewall) – or Steam.
 - **Archolos:** coop over Steam does not work there (the mod brings its own Steam integration) – connect over IP.
+- **New Balance:** the mod's old coop plugin (`Data\NB_CooperativePlugin.vdf`) must be off; the installer switches it off. The mod's
+  fast mode (time lapse) is locked in co-op.
 - **Othello, gates with levers:** if a gate is moved again while it is still moving (lever flipped a second time, both players at the lever at once, an arrow at its trigger), it ends up in different positions on the two PCs in the test run (`PSI_DOOR_TEMPLE_NYRAS_SECRECT_2`, 3 steps per side).
 - **Gothic 2, old saves:** saves from versions before u140 can contain duplicate NPCs. Those stay; no new ones appear.
 - **Script events on the client** (teleport, script death, removing an NPC) only apply at the host if it is in the same world.
@@ -148,13 +162,14 @@ Known limits:
 ## Installation
 
 **Requirements:** Windows 10/11; Gothic 1 version 1.08k (Steam/GOG), Gothic 2 Night of the Raven 2.6 (e.g. Gold Edition with
-patch 2.6) or Gothic 1 with Othello 4.x. Installer and ZIPs bring Union 1.0m for Gothic 1/2; Othello includes Union.
+patch 2.6) or Gothic 1 with Othello 4.x. Installer and ZIPs bring Union 1.0m for Gothic 1/2; Othello and New Balance include
+Union.
 
 ### With the installer (recommended)
 
-1. Download `Gothic-I-II-Universal-Coop-0.12.0-Setup.exe` from [Releases](../../releases) and start it.
+1. Download `Gothic-I-II-Universal-Coop.Setup.u306.exe` from [Releases](../../releases) and start it.
 2. Choose the **game folder** (the folder containing `system`; Steam and GOG folders are searched). There is no game to choose:
-   the installer detects Gothic 1, Othello, Gothic 2 and the mods in the folder (e.g. Legend of Ahssun, Archolos) by content and shows which
+   the installer detects Gothic 1, Othello, Gothic 2 and the mods in the folder (e.g. Legend of Ahssun, Archolos, New Balance) by content and shows which
    are supported. It installs the coop for the engine with the scripts of all variants – if the mod changes later (GothicStarter,
    Othello added or removed), the coop switches by itself at start. It installs nothing into a wrong folder.
 3. "Install". It writes the coop, brings GD3D11 v17.9.7 (if missing) and puts the coop renderer on top (can be deselected);
@@ -166,7 +181,7 @@ Without a window: `Setup.exe /still /ordner:"<game folder>" [/spiel:g1|g2|othell
 
 ### With the ZIP
 
-1. Download `Gothic-I-II-Universal-Coop-0.12.0.zip` – one ZIP for all games.
+1. Download `Gothic-I-II-Universal-Coop.0.13.0.zip` – one ZIP for all games.
 2. Copy the contents of **one** of its folders into the game folder (where `system` is) and replace existing files:
    `Gothic 1 + Othello` for Gothic 1 (also with Othello), `Gothic 2 + Mods` for Gothic 2 (also with Legend of Ahssun, Archolos and
    other mods).
@@ -176,6 +191,8 @@ Without a window: `Setup.exe /still /ordner:"<game folder>" [/spiel:g1|g2|othell
    folder has no `system\steam_api.dll` yet. If the game brings its own (Archolos), **do not replace it** – the game would no longer
    start; the coop then runs over IP.
 5. The coop renderer in the ZIP only works if GD3D11 v17.9.7 is installed (otherwise the installer brings it).
+6. **New Balance:** the installer is the better choice. By hand: rename `system\Autorun\Gothic2Coop.dll` to `GothicCoop.dll` (otherwise the
+   mod does not start) and `Data\NB_CooperativePlugin.vdf` to `NB_CooperativePlugin.vdf.aus`. The Union folder is not needed.
 
 ### Updating
 
@@ -232,7 +249,7 @@ Keys (defaults – all can be changed under Settings › COOP › Coop keys): **
 - **Union plugin:** `system\Autorun\Gothic1Coop.dll` or `Gothic2Coop.dll` hooks into the engine (Union SDK, hooks on engine
   functions). Plus scripts (`COOP_MENU.D` for the menus, `COOP_ITEMS.D`, `PC_MULTIPLAYER_HERO.D`) loaded by zParserExtender.
   The same source is built per engine; the Gothic 1 DLL detects Othello itself and switches on its Othello adjustments, and the
-  Gothic 2 DLL does the same for Legend of Ahssun, Archolos and Xeres' Rückkehr. Other mods get their adjustments from a profile file – there is no separate
+  Gothic 2 DLL does the same for Legend of Ahssun, Archolos, Xeres' Rückkehr and New Balance. Other mods get their adjustments from a profile file – there is no separate
   DLL per mod. The scripts of each variant are in `system\GothicCoop\Skripte\<g1|othello|g2>`; at start the DLL puts the right set
   into `system\Autorun` before zParserExtender loads it ("Skript-Weiche", script switch).
 - **Network:** ENet (UDP), contents as JSON/BSON; Steam as a tunnel underneath. **The host leads:** clients send requests, the
@@ -252,7 +269,8 @@ Keys (defaults – all can be changed under Settings › COOP › Coop keys): **
 
 - Test the coop inventory, shared mission items and mechanisms in a play test with two people over a real network.
 - Test Gothic 1 and Othello by hand and over a real network (the automated test run works there now).
-- Add and test more mods with profile files (built in so far: Othello, Legend of Ahssun, Archolos, Xeres' Rückkehr).
+- Add and test more mods with profile files (built in so far: Othello, Legend of Ahssun, Archolos, Xeres' Rückkehr, New Balance).
+- New Balance: play it by hand with two people, including long quest lines, arena fights and the ritual of the Water Mages.
 - Archolos: play beyond chapter 1 (longer automated runs with a walkthrough).
 - Xeres' Rückkehr: play through the story (scenes in which the mod moves the hero, Xeres' first attack, Vino's doors) and test over a real network.
 - Ship Union for Gothic 1 completely (Union's setup additionally writes `binkw32.dll`/`Mss32.dll` there).
@@ -270,7 +288,7 @@ powershell -File Werkzeuge\bau.ps1 -Config "G1 MD Release"  -Copy Bau\Gothic1Coo
 For ZIPs and the installer (`Werkzeuge\makezip_g1.py`, `makezip_g2.py`, from these the universal ZIP with `makezip_universal.py`;
 `installer_bau.py`, test `installer_test.py`) you also need
 in `Bau\eingaben\`: the coop renderers (GD3D11 v17.9.7 with the patches from `Renderer\`: Gothic 1 and Gothic 2 up
-to `coop10.patch`), `steam_api.dll` (Steamworks) and under `Bau\eingaben\Union\` the files of Union 1.0m (checked against their
+to `coop11.patch`), `steam_api.dll` (Steamworks) and under `Bau\eingaben\Union\` the files of Union 1.0m (checked against their
 checksums, see `docs\UNION-DATEIEN.md`); for the installer the release ZIP of GD3D11 v17.9.7. The DLLs per version are in `Bau\uNN\`.
 
 | Folder | Contents |
@@ -285,7 +303,8 @@ checksums, see `docs\UNION-DATEIEN.md`); for the installer the release ZIP of GD
 ## License and origin
 
 GNU Affero General Public License 3.0 ([`LICENSE`](LICENSE)) like the original GothicCoop / Gothic Together – modified version,
-changes since 16.10.2026. Anyone passing on the files must include the source code or refer to this repo. Third-party libraries:
+changes since 16.10.2026. The source code of the New Balance coop of 2023 (postm1/gothiccoop, AGPL-3.0) served as the model for the
+connection to New Balance. Anyone passing on the files must include the source code or refer to this repo. Third-party libraries:
 ENet (MIT), nlohmann/json (MIT). The coop renderer is a modified version of GD3D11 (GPL-3.0). Gothic, Othello and Union files
 belong to their rights holders; Union 1.0m (Gratt, WOG RU Community) is included with the packages, as mods usually do. No
 warranty of any kind.

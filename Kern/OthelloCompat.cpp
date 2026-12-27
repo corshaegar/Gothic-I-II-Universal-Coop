@@ -33,9 +33,18 @@ namespace GOTHIC_ENGINE {
     // bleiben, wie sie sind -, und zCMenuItem::UpdateFX (G1 0x004D4AB0) hakt OTHELLO_ABI schon am Eingang ein (jmp OTHELLO_ABI+0x9CDF0,
     // Speicherabbild); DrawFront der Auswahlfelder und Listen ruft zUtilities im Rumpf um. Unter Othello haengt GT sie darum gar nicht
     // erst ein (CoopMenuMouse.cpp); Selbstpruefung und Haken-Bericht zaehlen sie dann nicht als fehlend. Ohne Othello unveraendert.
+    // u298 (P410, P411): zusaetzlich aus - unter Othello die Haken der Inventar-Maus (oCItemContainer::Draw, oCItem::RenderItem mit Fenster,
+    // zCViewDraw::Render): Othellos eigenes Inventar bedient die Maus selbst (OTHELLO_ABI vorn auf oCItemContainer::Draw), P410 bleibt dort ganz
+    // aus; ohne Othello der Haken auf zCTexture::Load (Othellos Zeiger OTHELLO_CURSOR.TGA ersetzen, P411 gibt es nur mit Othello)
     static bool CoopHookOffForProfile(DWORD a) {
-        return CoopProfileIsOthello() && a &&
-            (a == CoopAddr::zCMenuItem_UpdateFX || a == CoopAddr::zCMenuItemList_DrawFront || a == CoopAddr::zCMenuItemChoice_DrawFront);
+        if (!a)
+            return false;
+        if (a == CoopAddr::zCClassDef_ObjectDeleted)   // u304 (P454): nur die Diagnose -coopweltstoff haengt ihn ein (CoopWeltStoff.cpp)
+            return !strstr(GetCommandLineA(), "-coopweltstoff");
+        if (CoopProfileIsOthello())
+            return a == CoopAddr::zCMenuItem_UpdateFX || a == CoopAddr::zCMenuItemList_DrawFront || a == CoopAddr::zCMenuItemChoice_DrawFront ||
+                a == CoopAddr::oCItemContainer_Draw || a == CoopAddr::oCItem_RenderItemView || a == CoopAddr::zCViewDraw_Render;
+        return a == CoopAddr::zCTexture_Load;
     }
 
     // v46: Othellos Absturzbericht (system\Othello_Crash_Reports.txt, bei jedem Absturz ueberschrieben) einmal je neuem Bericht ins

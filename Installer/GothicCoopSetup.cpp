@@ -265,6 +265,9 @@ static bool AmdGpu(std::wstring* name = NULL) {
 }
 
 static const wchar_t* const UNION_REMOVE = L"system\\dinput.dll";   // u62: entfernt der Union-Installer (SystemPack-Lader)
+static const wchar_t* const NB_PLUGIN = L"Data\\NB_CooperativePlugin.vdf";   // u299 (NB21): altes Coop-Plugin von New Balance - vertraegt sich nicht mit diesem Coop
+static const wchar_t* const NB_DLL = L"system\\Autorun\\GothicCoop.dll";   // u299 (NB21): New Balance startet nur, wenn die Coop-DLL so heisst
+static const wchar_t* const G2_DLL = L"system\\Autorun\\Gothic2Coop.dll";
 
 // u195: Mods mit eigenem Profil - tools\installer_bau.py schreibt sie aus GothicCoop\Mods\CoopModList.h in die Ressource IDR_MODS,
 // je Zeile "Engine|Ini-Name|Name|geprueft mit|Marker" (Engine g1 bzw. g2a). Othello steht nicht darin (eigener Skriptsatz, fest unten).
@@ -449,6 +452,11 @@ struct GameInfo {
     // eigener steam_api.dll fuer KmSteam.dll). Leer: keine oder die des Coops
     std::wstring steamAppForeign;
 };
+
+// u299 (NB21): Gothic 2 mit New Balance, erkannt am Marker
+static bool IstNewBalance(const GameInfo& i) {
+    return i.exeG2 && _wcsicmp(i.standaloneMarker.c_str(), L"Data\\AB_Scripts.vdf") == 0;
+}
 
 static Game DetectGame(const GameInfo& i) {
     return i.exeG2 ? (i.loa ? G_LOA : G_G2) : i.exeG1 ? (i.othello ? G_OTH : G_G1) : G_NONE;
@@ -707,6 +715,12 @@ static GameInfo Inspect(const std::wstring& dir) {
             i.standaloneMarker = k.marker[0] == L'\\' ? k.marker.substr(1) : k.marker;
             break;
         }
+    // u299 (NB21): bei New Balance zaehlt nur GothicCoop.dll; liegt dort nur eine Gothic2Coop.dll, wird sie ersetzt
+    if (IstNewBalance(i)) {
+        unsigned char sha[32];
+        const std::wstring nb = dir + L"\\" + NB_DLL;
+        i.coopState = FileExists(nb) ? (coop && FileSha(nb, sha) && memcmp(sha, coop->sha, 32) == 0 ? 2 : 1) : i.coopState ? 1 : 0;
+    }
     // u252: eigene Steam-Anbindung - steam_appid.txt mit einer anderen App als der des Coops dieser Engine
     if (coop) {
         const Entry* app = FindEntry(i.exeG2 ? C_COOP_G2 : C_COOP_G1, L"system\\steam_appid.txt");
@@ -1277,7 +1291,7 @@ static int DoInstall(Ctx& c) {
         return 1;
     }
     // u62: fehlt Union bei Gothic 1/2 und soll es mit, kommen seine Dateien in den Plan (vorhandenes Union bleibt unberuehrt)
-    const bool withUnion = !i.unionOk && found != G_OTH && c.unionFiles && UnionFiles() > 0;
+    const bool withUnion = !i.unionOk && found != G_OTH && c.unionFiles && UnionFiles() > 0 && !IstNewBalance(i);
     if (withUnion)
         Log(c, T(L"Union: fehlt – Union 1.0m wird mitinstalliert (Rückgängig nimmt es wieder heraus).",
             L"Union: missing – Union 1.0m is installed along (undo removes it again)."));
@@ -1285,7 +1299,7 @@ static int DoInstall(Ctx& c) {
     const RendererMode rm = PlanRenderer(i, c.renderer, c.replaceForeignDdraw, rwhy);
     Log(c, std::wstring(T(L"Renderer: ", L"Renderer: ")) + rwhy);
     // u274 (P344): DXVK nur mit Renderer und nur, wenn noch keine system\d3d11.dll da ist (eine eigene bleibt unberuehrt)
-    const bool withDxvk = c.dxvk && rm != R_NONE && DxvkFiles() > 0 && !FileExists(c.dir + L"\\system\\d3d11.dll");
+    const bool withDxvk = c.dxvk && rm != R_NONE && DxvkFiles() > 0 && !FileExists(c.dir + L"\\system\\d3d11.dll") && !IstNewBalance(i);
     if (withDxvk)
         Log(c, T(L"DXVK 3.1.1: für die AMD-Grafikkarte mitinstalliert (system\\d3d11.dll, system\\dxgi.dll; Rückgängig nimmt es wieder heraus).",
             L"DXVK 3.1.1: installed along for the AMD graphics card (system\\d3d11.dll, system\\dxgi.dll; undo removes it again)."));
@@ -1306,45 +1320,54 @@ static int DoInstall(Ctx& c) {
     std::vector<Done> done;
     int fresh = 0, replaced = 0, same = 0, keptOwn = 0;
     bool failed = false;
-    // u62: mit Union - system\dinput.dll (SystemPack-Lader) sichern und entfernen wie der Union-Installer
-    if (withUnion && FileExists(c.dir + L"\\" + UNION_REMOVE)) {
-        const std::wstring target = c.dir + L"\\" + UNION_REMOVE;
-        const std::wstring bak = runDir + L"\\" + UNION_REMOVE + L".sicherung";
+    // u62, u299 (NB21): eine Datei des Spielordners sichern und entfernen (Rueckgaengig legt sie zurueck)
+    auto entfernen = [&](const wchar_t* rel, const wchar_t* text) {
+        const std::wstring target = c.dir + L"\\" + rel;
+        if (failed || !FileExists(target))
+            return;
+        const std::wstring bak = runDir + L"\\" + rel + L".sicherung";
         Done d;
         d.kind = 2;
-        d.rel = UNION_REMOVE;
+        d.rel = rel;
         err = MakeDirs(Parent(bak));
         if (err || !FileSha(target, d.sha) || !CopyFileW(target.c_str(), bak.c_str(), FALSE)) {
             err = err ? err : GetLastError();
-            Log(c, std::wstring(T(L"FEHLER beim Sichern von ", L"ERROR backing up ")) + UNION_REMOVE + L" – " + ErrText(err));
+            Log(c, std::wstring(T(L"FEHLER beim Sichern von ", L"ERROR backing up ")) + rel + L" – " + ErrText(err));
             failed = true;
         }
         else if (!DeleteFileW(target.c_str())) {
             err = GetLastError();
-            Log(c, std::wstring(T(L"FEHLER beim Entfernen von ", L"ERROR removing ")) + UNION_REMOVE + L" – " + ErrText(err));
+            Log(c, std::wstring(T(L"FEHLER beim Entfernen von ", L"ERROR removing ")) + rel + L" – " + ErrText(err));
             failed = true;
         }
         else {
             done.push_back(d);
-            Log(c, std::wstring(T(L"  entfernt (Union lädt SystemPack selbst): ", L"  removed (Union loads SystemPack itself): ")) + UNION_REMOVE);
+            Log(c, std::wstring(text) + rel);
         }
+    };
+    if (withUnion)   // u62: system\dinput.dll (SystemPack-Lader) entfernen wie der Union-Installer
+        entfernen(UNION_REMOVE, T(L"  entfernt (Union lädt SystemPack selbst): ", L"  removed (Union loads SystemPack itself): "));
+    if (IstNewBalance(i)) {
+        entfernen(NB_PLUGIN, T(L"  abgeschaltet (altes Coop-Plugin der Mod, verträgt sich nicht mit diesem Coop): ", L"  switched off (the mod's old coop plugin, conflicts with this coop): "));
+        entfernen(G2_DLL, T(L"  entfernt (heißt bei New Balance GothicCoop.dll): ", L"  removed (called GothicCoop.dll with New Balance): "));
     }
     for (size_t k = 0; k < plan.size() && !failed; k++) {
         const Entry& e = *plan[k];
-        const std::wstring target = c.dir + L"\\" + e.path;
+        const std::wstring rel = IstNewBalance(i) && _wcsicmp(e.path.c_str(), G2_DLL) == 0 ? std::wstring(NB_DLL) : e.path;   // u299 (NB21)
+        const std::wstring target = c.dir + L"\\" + rel;
         const bool exists = FileExists(target);
         if (exists && (e.flags & F_KEEP)) {
             keptOwn++;
-            Log(c, std::wstring(T(L"  behalten (eigene Einstellungen): ", L"  kept (own settings): ")) + e.path);
+            Log(c, std::wstring(T(L"  behalten (eigene Einstellungen): ", L"  kept (own settings): ")) + rel);
             continue;
         }
         // u252: eigene Steam-Anbindung des Spiels bzw. der Mod bleibt (Archolos: steam_appid.txt 1467450 und eine steam_api.dll fuer
         // KmSteam.dll, das SteamAPI_Init braucht - in der des Coops, neueres SDK, fehlt es; nach der ZIP startete Archolos nicht mehr).
         // Die Steam-Funktionen des Coops bleiben dann aus (GT prueft die DLL beim Start)
         if (exists && !i.steamAppForeign.empty() &&
-            (_wcsicmp(e.path.c_str(), L"system\\steam_api.dll") == 0 || _wcsicmp(e.path.c_str(), L"system\\steam_appid.txt") == 0)) {
+            (_wcsicmp(rel.c_str(), L"system\\steam_api.dll") == 0 || _wcsicmp(rel.c_str(), L"system\\steam_appid.txt") == 0)) {
             keptOwn++;
-            Log(c, std::wstring(T(L"  behalten (eigene Steam-Anbindung, App ", L"  kept (own Steam setup, app ")) + i.steamAppForeign + L"): " + e.path);
+            Log(c, std::wstring(T(L"  behalten (eigene Steam-Anbindung, App ", L"  kept (own Steam setup, app ")) + i.steamAppForeign + L"): " + rel);
             continue;
         }
         unsigned char now[32];
@@ -1353,24 +1376,24 @@ static int DoInstall(Ctx& c) {
             continue;
         }
         if (exists) {
-            const std::wstring bak = runDir + L"\\" + e.path + L".sicherung";
+            const std::wstring bak = runDir + L"\\" + rel + L".sicherung";
             err = MakeDirs(Parent(bak));
             if (err || !CopyFileW(target.c_str(), bak.c_str(), FALSE)) {
                 err = err ? err : GetLastError();
-                Log(c, std::wstring(T(L"FEHLER beim Sichern von ", L"ERROR backing up ")) + e.path + L" – " + ErrText(err));
+                Log(c, std::wstring(T(L"FEHLER beim Sichern von ", L"ERROR backing up ")) + rel + L" – " + ErrText(err));
                 failed = true;
                 break;
             }
         }
         err = WriteReplace(target, data[k].data(), data[k].size());
         if (err) {
-            Log(c, std::wstring(T(L"FEHLER beim Schreiben von ", L"ERROR writing ")) + e.path + L" – " + ErrText(err));
+            Log(c, std::wstring(T(L"FEHLER beim Schreiben von ", L"ERROR writing ")) + rel + L" – " + ErrText(err));
             failed = true;
             break;
         }
         Done d;
         d.kind = exists ? 1 : 0;
-        d.rel = e.path;
+        d.rel = rel;
         memcpy(d.sha, e.sha, 32);
         done.push_back(d);
         if (exists)
@@ -1378,7 +1401,7 @@ static int DoInstall(Ctx& c) {
         else
             fresh++;
         if (e.comp != C_GD3D11 || exists)   // die ~1700 neuen GD3D11-Dateien nur zaehlen
-            Log(c, std::wstring(exists ? T(L"  ersetzt: ", L"  replaced: ") : T(L"  neu: ", L"  new: ")) + e.path);
+            Log(c, std::wstring(exists ? T(L"  ersetzt: ", L"  replaced: ") : T(L"  neu: ", L"  new: ")) + rel);
     }
     if (failed) {
         WriteManifest(runDir, c, done, false);
@@ -1478,7 +1501,7 @@ static void UiRefresh(HWND h) {
         else if (g == G_OTH)
             line(T(L"Union: FEHLT – bei Othello gehört Union dazu (Othello-Installation prüfen); ohne Union lädt Gothic den Coop nicht.",
                 L"Union: MISSING – Union is part of Othello (check the Othello installation); without Union Gothic does not load the coop."));
-        else if (UnionFiles())
+        else if (UnionFiles() && !IstNewBalance(i))
             line(T(L"Union: FEHLT – beim Installieren wird Union 1.0m mitinstalliert (Rückfrage; system\\dinput.dll kommt nach CoopBackup).",
                 L"Union: MISSING – Union 1.0m is installed along (you will be asked; system\\dinput.dll goes to CoopBackup)."));
         else
@@ -1486,12 +1509,15 @@ static void UiRefresh(HWND h) {
                 L"Union: MISSING – the coop needs Union 1.0m with zParserExtender (install it yourself)."));
         {   // u274 (P344)
             std::wstring gpu;
-            if (DxvkFiles() && AmdGpu(&gpu))
+            if (DxvkFiles() && !IstNewBalance(i) && AmdGpu(&gpu))
                 line(FileExists(dir + L"\\system\\d3d11.dll")
                     ? std::wstring(T(L"Grafikkarte: ", L"Graphics card: ")) + gpu + T(L" – system\\d3d11.dll ist schon da (bleibt).", L" – system\\d3d11.dll already present (kept).")
                     : std::wstring(T(L"Grafikkarte: ", L"Graphics card: ")) + gpu + T(L" – DXVK für GD3D11 empfohlen (Rückfrage beim Installieren).",
                         L" – DXVK recommended for GD3D11 (you will be asked when installing)."));
         }
+        if (IstNewBalance(i) && FileExists(dir + L"\\" + NB_PLUGIN))   // u299 (NB21)
+            line(T(L"New Balance: das alte Coop-Plugin der Mod wird abgeschaltet (Data\\NB_CooperativePlugin.vdf, Sicherung in CoopBackup).",
+                L"New Balance: the mod's old coop plugin is switched off (Data\\NB_CooperativePlugin.vdf, backup in CoopBackup)."));
         line(i.coopState == 2 ? std::wstring(T(L"Coop: ", L"Coop: ")) + Fassung + T(L" ist schon installiert.", L" is already installed.")
             : i.coopState == 1 ? std::wstring(T(L"Coop: andere Fassung vorhanden – wird durch ", L"Coop: another version present – replaced by ")) + Fassung + T(L" ersetzt.", L".")
             : std::wstring(T(L"Coop: noch nicht installiert.", L"Coop: not installed yet.")));
@@ -1581,7 +1607,7 @@ static void UiInstall(HWND h) {
     }
     c.unionFiles = false;
     c.unionDeclined = NoUnionAsk;
-    if (!i.unionOk && DetectGame(i) != G_OTH && UnionFiles() && !NoUnionAsk) {
+    if (!i.unionOk && DetectGame(i) != G_OTH && UnionFiles() && !NoUnionAsk && !IstNewBalance(i)) {
         const int r = MessageBoxW(h, (std::wstring(T(L"Union fehlt – ohne Union lädt Gothic den Coop nicht.\n\nUnion 1.0m mitinstallieren (",
             L"Union is missing – without Union Gothic does not load the coop.\n\nInstall Union 1.0m along (")) + std::to_wstring(UnionFiles()) +
             T(L" Dateien; system\\dinput.dll von SystemPack kommt nach CoopBackup)? „Letzte Installation rückgängig“ nimmt es wieder heraus.\n\nNein = Coop ohne Union installieren.",
@@ -1595,7 +1621,7 @@ static void UiInstall(HWND h) {
     // u274 (P344): AMD-Grafikkarte und Renderer - DXVK anbieten (empfohlen); eine vorhandene system\d3d11.dll bleibt
     c.dxvk = false;
     std::wstring gpuName;
-    if (c.renderer && DxvkFiles() && !NoDxvkAsk && AmdGpu(&gpuName) && !FileExists(c.dir + L"\\system\\d3d11.dll")) {
+    if (c.renderer && DxvkFiles() && !NoDxvkAsk && !IstNewBalance(i) && AmdGpu(&gpuName) && !FileExists(c.dir + L"\\system\\d3d11.dll")) {
         const int rd = MessageBoxW(h, (std::wstring(T(L"AMD-Grafikkarte erkannt (", L"AMD graphics card detected (")) + gpuName +
             T(L").\n\nMit dem Renderer GD3D11 stürzt Gothic auf AMD-Karten leicht ab: AMDs DirectX-11-Treiber belegt in 32-Bit-Spielen viel Speicher. DXVK 3.1.1 (system\\d3d11.dll und system\\dxgi.dll) behebt das.\n\nDXVK mitinstallieren? (empfohlen; „Letzte Installation rückgängig“ nimmt es wieder heraus)",
                 L").\n\nWith the GD3D11 renderer, Gothic easily crashes on AMD cards: AMD's DirectX 11 driver uses a lot of memory in 32-bit games. DXVK 3.1.1 (system\\d3d11.dll and system\\dxgi.dll) fixes this.\n\nInstall DXVK along? (recommended; \"Undo last installation\" removes it again)")).c_str(),

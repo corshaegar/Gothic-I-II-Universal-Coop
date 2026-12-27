@@ -736,6 +736,7 @@ namespace GOTHIC_ENGINE {
         if (!CoopMsgItems.empty())
             CoopMsgItemFreeing(_this);
         CoopZauberbuchItemFreeing(_this);   // u292 (P389): Diagnose - Gegenstand aus dem Zauberbuch des eigenen Helden wird zerstoert (Helpers.cpp)
+        CoopNpcBuchItemFreeing(_this);      // u300 (P419): aus dem Zauberbuch jeder anderen Figur austragen
         Ivk_oCItem_Dtor_Coop(_this);
     }
 
@@ -1421,6 +1422,29 @@ namespace GOTHIC_ENGINE {
 
     void CoopTruheTestHalten(bool an);
 
+    // u298 (P410, Nutzer 25.11.: "die Maus ... auch in jedem Menue, also Handelsmenue, Inventar etc."): die Inventar-Maus (CoopMenuMouse.cpp)
+    // waehlt beim Ueberfahren ein Feld und macht dessen Fenster aktiv. Bei offenem Coop-Inventar neben dem eigenen Inventar (TruheMitInv)
+    // haelt aber der Puls den Fokus (Coop-Fenster passiv, wenn das eigene Inventar den Fokus hat, P337) - ein blosses Activate() der Maus
+    // liesse das Coop-Fenster aktiv UND passiv zurueck und kaempfte gegen den Puls. Darum wechselt die Maus den Fokus hier ueber dieselben
+    // Wege wie Tab bzw. die Coop-Taste (TruheFokusInventar/TruheFokusTruhe). Rueckgabe 1: erledigt (Fokus liegt jetzt bei c), 0: kein
+    // Coop-Fall - die Maus ruft c->Activate() selbst
+    int CoopTruheMausFokus(oCItemContainer* c) {
+        if (!c || !player || !TruheOffenHier || !TruheMitInv || !CoopTruheObj || !CoopTruheObj->items || !CoopTruheObj->items->IsOpen() ||
+            !player->inventory2.IsOpen())
+            return 0;
+        if (c == CoopTruheObj->items) {
+            if (!c->IsActive())
+                TruheFokusTruhe(CoopTruheObj);
+            return 1;
+        }
+        if (c == &player->inventory2) {
+            if (!c->IsActive())
+                TruheFokusInventar(CoopTruheObj);
+            return 1;
+        }
+        return 0;
+    }
+
     // Plugin.cpp, Game_Loop
     void CoopTruhePulse() {
         if (!player || IsLoadingLevel || !parser)
@@ -1902,5 +1926,6 @@ namespace GOTHIC_ENGINE {
     int CoopTruheTestQuestGenommen() { return 0; }
     void CoopTruheDefaults() {}
     void CoopTruheKeyPulse(bool) {}
+    int CoopTruheMausFokus(oCItemContainer*) { return 0; }   // u298 (P410)
 #endif
 }

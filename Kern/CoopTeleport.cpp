@@ -49,6 +49,10 @@ namespace GOTHIC_ENGINE {
     static bool TpExtInstalled = false;
     typedef int(__cdecl* CoopTpExternal)();
     static CoopTpExternal TpOrigAiTeleport = NULL;
+    static CoopTpExternal TpOrigProcessInfos = NULL;   // u303 (NB43)
+    static int CoopTestRuneSprung = 0;                 // Coop-Test: gelungene Spruenge zum Mitspieler
+    static oCNpc* TpPartner();
+    bool CoopNbActive();                               // Mods\ModNewBalance.cpp
     static long long TpEnsureAt1 = 0, TpEnsureAt2 = 0;
     static long long TpEnsureAtSave = 0;     // u7: kurz nach jedem Speichern (CoopTeleportSaveEnd)
 
@@ -97,6 +101,20 @@ namespace GOTHIC_ENGINE {
         return spell && spell->spellCasterNpc == player && TpCoopRuneItem(spell);
     }
 
+    // u305 (P461, Test der Mods 27.12.2026: in Legend of Ahssun und Archolos geschah beim Wirken nichts, in eine andere Welt ging es): Beide Mods haben die Skripte
+    // des Zaubers hinter der Rune entfernt (SPELL_LOGIC_TELEPORTXARDAS, SPELL_CAST_TELEPORTXARDAS). Niemand meldet dort "fertig aufgeladen", und niemand ruft
+    // AI_Teleport. Dann macht GT beides selbst, wie Gothics Skript: gleich nach dem ersten Aufladen wirken, danach T_HEASHOOT_2_STAND. Allgemein (G2)
+    static bool TpOhneSkript() {
+#if ENGINE >= Engine_G2
+        static int fehlt = -1;
+        if (fehlt < 0 && parser)
+            fehlt = parser->GetIndex(zSTRING("SPELL_LOGIC_TELEPORTXARDAS")) < 0 || parser->GetIndex(zSTRING("SPELL_CAST_TELEPORTXARDAS")) < 0 ? 1 : 0;
+        return fehlt == 1;
+#else
+        return false;
+#endif
+    }
+
     // u17: Mana, das waehrend des Aufladens mindestens da sein muss
     static int TpManaNeeded() {
 #if ENGINE >= Engine_G2
@@ -111,6 +129,7 @@ namespace GOTHIC_ENGINE {
 
     // u17 (G2): Wirken der Coop-Rune (Hooks.cpp, Haken auf oCMag_Book::Spell_Cast) - siehe Kopf
     static int TpCastMana = -1, TpCastLevel = -1;
+    static int TpCastWahl = -1;   // u303 (NB43): TELEPORTCHECK von New Balance
     static bool TpCastActive = false;
 
     void CoopTeleportCastBegin(oCMag_Book* book) {
@@ -133,6 +152,9 @@ namespace GOTHIC_ENGINE {
             cur->GetValue(TpCastLevel, 0);
             cur->SetValue(w, 0);
         }
+        TpCastWahl = -1;
+        if (zCPar_Symbol* wahl = parser ? parser->GetSymbol(zSTRING("TELEPORTCHECK")) : NULL)
+            wahl->GetValue(TpCastWahl, 0);
 #endif
     }
 
@@ -142,14 +164,39 @@ namespace GOTHIC_ENGINE {
             return;
         TpCastActive = false;
         TpCasting = false;
+        if (player && !TpPending && TpOhneSkript()) {   // u305 (P461)
+            TpPending = true;
+            TpLog("Rune gewirkt - Ziel Mitspieler, diese Mod hat kein Skript fuer den Zauber (P461)");
+            oCMsgConversation* msg = new oCMsgConversation(oCMsgConversation::EV_PLAYANI, zSTRING("T_HEASHOOT_2_STAND"));   // sonst bliebe er in der Zauberhaltung
+            player->GetEM()->OnMessage(msg, player);
+        }
         if (player && TpCastMana >= 0)
             player->SetAttribute(NPC_ATR_MANA, TpCastMana);   // Manakosten 0
         if (TpCastLevel >= 0)
             if (zCPar_Symbol* cur = parser ? parser->GetSymbol(zSTRING("CURRENTLEVEL")) : NULL)
                 cur->SetValue(TpCastLevel, 0);
-        TpCastMana = TpCastLevel = -1;
+        if (TpCastWahl >= 0)   // u303 (NB43): sonst stuende die Auswahl der Ziele beim naechsten Selbstgespraech (Amboss, Schlafen) mit da
+            if (zCPar_Symbol* wahl = parser ? parser->GetSymbol(zSTRING("TELEPORTCHECK")) : NULL)
+                wahl->SetValue(TpCastWahl, 0);
+        TpCastMana = TpCastLevel = TpCastWahl = -1;
 #endif
     }
+
+    // u303 (NB43, P448): Skriptwert fuer die Dauer eines Blocks
+    struct CoopTpWert {
+        zCPar_Symbol* s;
+        int alt;
+        CoopTpWert(const char* name, int neu, bool an) : s(an && parser ? parser->GetSymbol(zSTRING(name)) : NULL), alt(0) {
+            if (s) {
+                s->GetValue(alt, 0);
+                s->SetValue(neu, 0);
+            }
+        }
+        ~CoopTpWert() {
+            if (s)
+                s->SetValue(alt, 0);
+        }
+    };
 
     // Haken: Aufladen - fuer die Coop-Rune ohne Manakosten
     int __fastcall oCSpell_Invest_Coop(oCSpell* _this, void* vtable);
@@ -162,9 +209,19 @@ namespace GOTHIC_ENGINE {
         const int need = TpManaNeeded();   // u17: G1 1, G2 SPL_COST_TELEPORT (Spell_Logic_Teleport* meldet sonst SENDSTOP)
         if (saved < need)
             player->SetAttribute(atr, need);   // die Engine laedt nur mit Mana > 0 auf
+        // u303 (NB43, P448): New Balance verbietet Teleports, solange sich ein Tor fuer einen Kampf geschlossen hat (RX_TELEPORTBLOCKED: Arena, Raven ...), und an
+        // Orten ohne Rueckweg (CURRENTLEVEL). Zum Mitspieler in derselben Welt darf die Rune trotzdem - wer vor dem Tor steht, kaeme sonst nicht hinein. Im Kampf
+        // sperrt die Mod weiter
+        const bool hier = CoopNbActive() && TpPartner();
+        CoopTpWert sperre("RX_TELEPORTBLOCKED", 0, hier), welt("CURRENTLEVEL", -1, hier);
         TpCasting = true;
         const int r = Ivk_oCSpell_Invest_Coop(_this);
         TpCasting = false;
+        if (TpOhneSkript()) {   // u305 (P461): wie nach SPL_SENDCAST aus dem Skript
+            _this->spellStatus = 2;   // SPL_STATUS_CAST
+            if (_this->manaInvested <= 0)
+                _this->manaInvested = 1;
+        }
         if (player->GetAttribute(atr) != saved)
             player->SetAttribute(atr, saved);   // Manakosten 0
         return r;
@@ -204,10 +261,34 @@ namespace GOTHIC_ENGINE {
         return 0;
     }
 
+    // u303 (NB43, P448): External AI_ProcessInfos(self) - der Teleport zu Xardas teleportiert in New Balance nicht, er oeffnet eine Auswahl der Ziele
+    // (SPELL_CAST_TELEPORTXARDAS: TELEPORTCHECK = TRUE, AI_ProcessInfos(self)). Mit der Coop-Rune kam deshalb diese Auswahl statt des Sprungs zum Mitspieler.
+    // P449: Wirkt der Mitspieler einen solchen Zauber, spielt seine Figur ihn hier nach (id 0 wie der Held) - ohne Gespraech mit der Figur
+    static int __cdecl CoopExtAiProcessInfos() {
+        zCParser* p = zCParser::GetParser();
+        const bool nachgespielt = CoopSpellReplayDepth > 0;
+        if (!p || p != parser || (!TpCastActive && !nachgespielt))
+            return TpOrigProcessInfos ? TpOrigProcessInfos() : 0;
+        oCNpc* wer = (oCNpc*)p->GetInstance();
+        if (nachgespielt)
+            CoopTestReplaySwallowed++;
+        else if (wer == player) {
+            TpPending = true;
+            TpLog("Rune gewirkt - Ziel Mitspieler statt der Auswahl der Mod (P448)");
+        }
+        return 0;
+    }
+
     static void TpInstallExternal() {
         if (TpExtInstalled || !parser)
             return;
         TpExtInstalled = true;
+        zCPar_Symbol* wahl = parser->GetSymbol(zSTRING("AI_PROCESSINFOS"));
+        if (wahl && wahl->type == zPAR_TYPE_FUNC && (wahl->flags & zPAR_FLAG_EXTERNAL) && wahl->single_intdata &&
+            (CoopTpExternal)wahl->single_intdata != &CoopExtAiProcessInfos) {
+            TpOrigProcessInfos = (CoopTpExternal)wahl->single_intdata;
+            wahl->single_intdata = (int)&CoopExtAiProcessInfos;
+        }
         zCPar_Symbol* s = parser->GetSymbol(zSTRING("AI_TELEPORT"));
         if (!s || s->type != zPAR_TYPE_FUNC || !(s->flags & zPAR_FLAG_EXTERNAL) || !s->single_intdata) {
             OthelloCompatLog("Teleport-Rune: External AI_TELEPORT nicht gefunden - Rune teleportiert wie Teleport5");
@@ -426,6 +507,8 @@ namespace GOTHIC_ENGINE {
             player->SetCollDet(TRUE);   // u168 (P175)
             ChatLog(CoopTr("Teleport: beim Mitspieler ist kein Platz.", "Teleport: no room next to your partner."), zCOLOR(255, 200, 80, 255));
         }
+        else
+            CoopTestRuneSprung++;
         TpLog("zu %s (%.1f m entfernt): %s", PlayerNpcs.count(t) ? PlayerNpcs[t].ToChar() : "?", (at - from).LengthApprox() / 100.f, how.c_str());
     }
 
@@ -496,9 +579,41 @@ namespace GOTHIC_ENGINE {
         if (rune->HasFlag(ITM_FLAG_ACTIVE))
             return true;
         player->Equip(rune);
-        const bool ok = rune->HasFlag(ITM_FLAG_ACTIVE) != 0;
+        const bool ok = CoopInInventory(player, rune) && rune->HasFlag(ITM_FLAG_ACTIVE) != 0;   // u306 (P467): beim Anlegen kann ein Gegenstand in einem Stapel aufgehen
         TpLog("%s: Rune %s", why, ok ? "ins Zauberbuch gelegt" : "nicht ins Zauberbuch (kein freier Platz?)");
         return ok;
+    }
+
+    // u303 (P453): Was als angelegt gilt, muss auch im Zauberbuch stehen (Runen und Schriftrollen des eigenen Helden) - 3 s nach jedem Laden.
+    // Rueckgabe: wie viele dort fehlten
+    int CoopRunenPruefen(bool heilen, const char* why, int* angelegt) {
+        oCMag_Book* book = player ? player->GetSpellBook() : NULL;
+        if (!book || player->IsDead() || CoopHeroSwapped())
+            return 0;
+        std::vector<oCItem*> inv;
+        CoopForEachInvItem(inv);
+        int fehlt = 0, wieder = 0;
+        for (oCItem* it : inv) {
+            if (!it || (heilen && fehlt && !CoopInInventory(player, it)) || !(it->mainflag & ITM_CAT_RUNE) || !it->HasFlag(ITM_FLAG_ACTIVE))   // u306 (P467)
+                continue;
+            if (angelegt)
+                ++*angelegt;
+            bool drin = false;
+            for (int i = 0; i < book->spellitems.GetNumInList() && !drin; i++)
+                drin = book->spellitems[i] == it;
+            if (drin)
+                continue;
+            fehlt++;
+            if (!heilen)
+                continue;
+            it->ClearFlag(ITM_FLAG_ACTIVE);
+            player->Equip(it);
+            if (CoopInInventory(player, it) && it->HasFlag(ITM_FLAG_ACTIVE))   // u306 (P467)
+                wieder++;
+        }
+        if (fehlt && heilen)
+            TpLog("%s: %d Runen oder Schriftrollen galten als angelegt, standen aber nicht im Zauberbuch - %d eingetragen (P453)", why, fehlt, wieder);
+        return fehlt;
     }
 
     static bool TpEquipNachLaden = false;   // u238: die erste Pruefung nach dem Laden legt eine vorhandene Rune ins Zauberbuch
@@ -698,6 +813,7 @@ namespace GOTHIC_ENGINE {
         const long long now = GetCurrentMs();
         if (TpEnsureAt1 && now >= TpEnsureAt1) {
             TpEnsureAt1 = 0;
+            CoopRunenPruefen(true, "nach dem Laden", NULL);   // u303 (P453)
             TpEnsureRune("nach dem Laden");
         }
         if (TpEnsureAt2 && now >= TpEnsureAt2) {
@@ -726,6 +842,7 @@ namespace GOTHIC_ENGINE {
     void CoopRuneLookInit() {}
     bool CoopIstTeleportRune(oCItem*) { return false; }   // u272 (P338)
     void CoopTeleportRuneZurueck(oCItem*) {}
+    int CoopRunenPruefen(bool, const char*, int*) { return 0; }   // u303 (P453)
     bool CoopTeleportAcross(const std::string&, std::string& why) { why = "Teleport-Rune in dieser Engine aus"; return false; }   // u39
     bool CoopTeleportAcrossBusy() { return false; }
     void CoopTeleportAcrossLoadEnd() {}   // u48

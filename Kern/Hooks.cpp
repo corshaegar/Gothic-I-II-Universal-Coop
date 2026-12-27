@@ -198,9 +198,12 @@ namespace GOTHIC_ENGINE {
     CInvoke<void(__thiscall*)(oCNpc*, oCNpc::oSDamageDescriptor&)> Ivk_oCNpc_OnDamage_Coop(CoopAddr::oCNpc_OnDamage, &oCNpc_OnDamage_Coop,
         COOP_IVK(HooksExt));
     void CoopLeadSwingReport(oCNpc* attacker, oCNpc* figur, oCNpc::oSDamageDescriptor& d);   // u296 (P403): CoopHitAuthority.cpp
+    bool CoopNbGeschossNurGezeigt(const oCNpc::oSDamageDescriptor& d);   // u301 (NB27): Mods/ModNewBalanceFlaeche.cpp
     void __fastcall oCNpc_OnDamage_Coop(oCNpc* _this, void* vtable, oCNpc::oSDamageDescriptor& d) {
         if (_this && _this == player && CoopLiegtEigen())
             return;   // u282 (P363): liegt am Boden statt tot (ReviveFriendLoop.cpp) - kein Schaden, kein zweiter Tod
+        if (_this && CoopNbGeschossNurGezeigt(d))
+            return;   // u301 (P425): Geschoss eines Bosses, das dieser PC nur zeigt
         // u296 (P402, Nutzer 21.11.: "wenn der Client/Host eine Eiswelle macht, wird man auch selbst als Mitspieler mit eingefroren"): jeder
         // Zauber des Partners wird beim anderen PC mit seiner Figur als Wirker nachgespielt (RemoteNpc::UpdateSpellCasts: Spell_Setup/Invest/
         // Cast). Die Eiswelle trifft dabei den eigenen Helden: oCVisualFX -> EV_DAMAGE_ONCE -> oCNpc::OnDamage -> Effekt -> B_AssessMagic
@@ -235,6 +238,12 @@ namespace GOTHIC_ENGINE {
                 return;
             }
         }
+        // u303 (NB42, P446): Abzuege waehrend eines Treffers gehoeren zu ihm - ueber Umfallen oder Tod entscheidet danach wie bisher oCNpc::DoDie
+        struct CoopTrefferScope {
+            const bool held;
+            CoopTrefferScope(bool h) : held(h) { if (held) CoopTrefferTiefe++; }
+            ~CoopTrefferScope() { if (held) CoopTrefferTiefe--; }
+        } treffer(_this && _this == player);
         Ivk_oCNpc_OnDamage_Coop(_this, d);
     }
 #endif
@@ -258,12 +267,52 @@ namespace GOTHIC_ENGINE {
                 npc->attribute[NPC_ATR_HITPOINTS], npc->GetHomeWorld() ? "ja" : "nein");
     }
 
+    bool CoopNbActive();   // Mods/ModNewBalance.cpp
     // u282 (P363): stirbt der eigene Held im Coop durch einen Gegner, legt ReviveFriendLoop.cpp (CoopLiegenStattTod) ihn stattdessen hin
     void __fastcall oCNpc_DoDie_Coop(oCNpc* _this, void* vtable, oCNpc* killer);
     CInvoke<void(__thiscall*)(oCNpc*, oCNpc*)> Ivk_oCNpc_DoDie_Coop(CoopAddr::oCNpc_DoDie, &oCNpc_DoDie_Coop, COOP_IVK(HooksExt));
     void __fastcall oCNpc_DoDie_Coop(oCNpc* _this, void* vtable, oCNpc* killer) {
         if (_this && _this == player && CoopLiegenStattTod(killer))
             return;
+        // u299 (NB19, 2. Lauf zu zweit: die Test-Fleischwanze starb nur beim Client, eine Sekunde nachdem ein Schritt sie geschuetzt hatte):
+        // wer toetet beim Client einen NPC, den er nicht selbst fuehrt? Nur Protokoll
+        if (_this && _this != player && ClientThread && !ServerThread && !CoopLeadIsMine(_this) && NpcToUniqueNameList.count(_this)) {
+            const void* ret = _ReturnAddress();
+            // u299 (NB20): New Balance laesst den Helden Fleischwanzen zertreten und ruft dafuer DoDie selbst, mit vollem Leben und ohne Treffer. Der Host
+            // erfuhr davon nichts: dort lief das Tier weiter, beim Client stand es wieder auf und wurde erneut zertreten. Jetzt geht es als
+            // eigener Treffer mit allen Lebenspunkten an den Host
+            const int leben = _this->GetAttribute(NPC_ATR_HITPOINTS);
+            if (killer == player && leben > 0 && CoopNbActive()) {
+                char wer[96];
+                CoopModuleOf(ret, wer, sizeof(wer));
+                if (!_strnicmp(wer, "UNION_ABI", 9)) {
+                    PlayerHit hit;
+                    hit.npcUniqueName = NpcToUniqueNameList[_this];
+                    hit.npc = _this;
+                    hit.attacker = player;
+                    hit.damage = (float)leben;
+                    hit.hpBefore = leben;
+                    hit.hpAtSound = 0;
+                    hit.isDead = true;
+                    hit.isUnconscious = 0;
+                    hit.damageMode = 2;   // DAM_BLUNT
+                    hit.dmgTotal = hit.dmgEffective = hit.dmgReal = (float)leben;
+                    CoopDamageDefer(hit);
+                    static CoopDiagBudget zertreten = { 0, 0 };
+                    if (CoopDiagAllow(zertreten, 12))
+                        OthelloCompatLog("[%lld s, %s] Von der Mod ohne Treffer getoetet (zertreten): %s (HP %d) - als eigener Treffer an den Host (NB20)",
+                            DiagSeconds(), DiagRole(), NpcToUniqueNameList[_this].ToChar(), leben);
+                }
+            }
+            static CoopDiagBudget todZeilen = { 0, 0 };
+            if (CoopDiagAllow(todZeilen, 4)) {
+                char mod[96];
+                CoopModuleOf(ret, mod, sizeof(mod));
+                OthelloCompatLog("[%lld s, %s] Tod beim Client: %s (HP %d, Schutz %d), Taeter %s, Aufrufer %s (NB19)", DiagSeconds(), DiagRole(),
+                    NpcToUniqueNameList[_this].ToChar(), _this->GetAttribute(NPC_ATR_HITPOINTS), _this->variousFlags,
+                    !killer ? "keiner" : killer == player ? "eigener Held" : killer->GetObjectName().ToChar(), mod);
+            }
+        }
         Ivk_oCNpc_DoDie_Coop(_this, killer);
     }
 
@@ -848,6 +897,18 @@ namespace GOTHIC_ENGINE {
             OthelloCompatLog("[%lld s, %s] Wahrnehmungen von %s zurueck (%d, %s gesperrt) - nimmt Gespraeche und den eigenen Helden wieder wahr",
                 DiagSeconds(), DiagRole(), npc->GetObjectName().ToChar(), n, state);
     }
+
+#if ENGINE == Engine_G2A
+    // u302 (NB28, P427): Ein NPC sieht die Figur eines Mitspielers als Feind. Friedensregeln (Orkruestung, Untotenschild, Innos' Auge ...) pruefen
+    // Npc_IsPlayer und Werte des Helden - fuer die Figur rechnet das nur ihr eigener PC richtig, er wird gefragt (CoopCombatLead.cpp). Die
+    // Engine ruft AssessEnemy_S nur aus PerceptionCheck (0x0075DD30) und wertet die Rueckgabe nicht aus
+    bool CoopLeadFrageMitspieler(oCNpc* npc, oCNpc* figur);
+    int __fastcall oCNpc_AssessEnemy_S_Coop(oCNpc* _this, void* vtable, oCNpc* enemy);
+    CInvoke<int(__thiscall*)(oCNpc*, oCNpc*)> Ivk_oCNpc_AssessEnemy_S_Coop(CoopAddr::oCNpc_AssessEnemy_S, &oCNpc_AssessEnemy_S_Coop, COOP_IVK(HooksExt));
+    int __fastcall oCNpc_AssessEnemy_S_Coop(oCNpc* _this, void* vtable, oCNpc* enemy) {
+        return CoopLeadFrageMitspieler(_this, enemy) ? 0 : Ivk_oCNpc_AssessEnemy_S_Coop(_this, enemy);
+    }
+#endif
 
     void CoopDialogAttackReport(oCNpc* npc, const char* state);   // u291 (P382): CoopDialogSync.cpp
     int __fastcall oCNpc_States_StartAIState_Coop(oCNpc_States* _this, void* vtable, int index, int endOld, int timeBehaviour, float timed, int isRtnState);
@@ -1443,6 +1504,7 @@ namespace GOTHIC_ENGINE {
         return Ivk_oCNpc_CanUse(_this, n);
     }
 
+    void CoopNbNpcGeht(oCNpc* npc);   // u300 (P418): Mods\ModNewBalance.cpp
     void __fastcall oCWorld_RemoveVob(oCWorld*, void*, zCVob*);
 #if ENGINE >= Engine_G2
     CInvoke<void(__thiscall*)(oCWorld*, zCVob*)> Ivk_oCWorld_RemoveVob(0x007800C0, &oCWorld_RemoveVob);
@@ -1450,8 +1512,10 @@ namespace GOTHIC_ENGINE {
     CInvoke<void(__thiscall*)(oCWorld*, zCVob*)> Ivk_oCWorld_RemoveVob(0x006D6EF0, &oCWorld_RemoveVob);
 #endif
     void __fastcall oCWorld_RemoveVob(oCWorld* _this, void* vtable, zCVob* vob) {
-        if (vob && vob->GetCharacterClass() == 2)
+        if (vob && vob->GetCharacterClass() == 2) {
             CoopCamNpcGone((oCNpc*)vob);   // v44: folgt die Kamera dieser Figur - vorher zurueck zum Helden
+            CoopNbNpcGeht((oCNpc*)vob);    // u300 (P418)
+        }
 
         if (IsSavingGame) {
             return Ivk_oCWorld_RemoveVob(_this, vob);

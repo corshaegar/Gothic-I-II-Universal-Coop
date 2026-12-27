@@ -133,6 +133,8 @@ namespace GOTHIC_ENGINE {
 
     static std::map<string, int> NamesCounter;
     static std::map<oCNpc*, string> NpcToFirstRoutineWp;
+    // u302 (NB36, P438): BuildGlobalNpcList lief seit dem letzten Laden schon einmal - auch in einer Welt, in der dabei kein NPC stand
+    static bool NamenErstlaufFertig = false;
 
     static std::map<oCNpc*, string> PlayerNpcs;
     static std::map<string, oCNpc*> PlayerNameToNpc;

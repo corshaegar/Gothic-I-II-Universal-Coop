@@ -9,7 +9,7 @@ namespace GOTHIC_ENGINE {
     // OthelloCompatLog/DiagSeconds nicht (Plan Phase 1, Schritt 1). Hier steht nur engine-neutraler Code (Windows-Aufrufe,
     // keine Engine-Stelle); Othello-Eigenes bleibt in OthelloCompat.cpp.
 
-#define COOP_FASSUNG "u297"
+#define COOP_FASSUNG "u306"
 
     // Auswahl je Engine, z. B. Adressen: COOP_ENGINE_SWITCH(G1, G1A, G2, G2A). ENGINE wird erst an der Stelle des Gebrauchs
     // eingesetzt - in Mehr-Engine-Builds (MP x2/x4) bindet Interface.cpp Sources.h je Engine neu ein.
@@ -271,8 +271,9 @@ namespace GOTHIC_ENGINE {
     // Mods\CoopModProfile.h) - jede Mod bekommt so Werte je PC, Vorgaben und Hinweise ohne neuen Bau.
     // u204: COOP_PROFILE_ARCHOLOS (The Chronicles of Myrtana: Archolos, ohne -game - erkannt an einer Datei der Mod, Mods\CoopModList.h)
     // u246: COOP_PROFILE_XERES (Xeres' Rueckkehr, -game:Xeres.ini)
+    // u299 (NB1): COOP_PROFILE_NEWBALANCE (New Balance, ohne -game - erkannt an Data\AB_Scripts.vdf, Mods\CoopModList.h)
     enum CoopProfileId { COOP_PROFILE_VANILLA, COOP_PROFILE_OTHELLO, COOP_PROFILE_LOA, COOP_PROFILE_MOD, COOP_PROFILE_ARCHOLOS,
-        COOP_PROFILE_XERES };
+        COOP_PROFILE_XERES, COOP_PROFILE_NEWBALANCE };
 
     struct CoopProfileInfo {
         CoopProfileId id = COOP_PROFILE_VANILLA;
@@ -376,6 +377,11 @@ namespace GOTHIC_ENGINE {
     // u187: Legend of Ahssun (Mods\ModLoA.cpp)
     static inline bool CoopProfileIsLoA() {
         return CoopProfile().id == COOP_PROFILE_LOA;
+    }
+
+    // u299 (NB1): New Balance (Mods\ModNewBalance.cpp)
+    static inline bool CoopProfileIsNewBalance() {
+        return CoopProfile().id == COOP_PROFILE_NEWBALANCE;
     }
 
     // --- u198 (P209): Beitritt nur mit demselben Spiel ------------------------------------------------------------------------

@@ -11,6 +11,7 @@ namespace GOTHIC_ENGINE {
     // Aufrufe aus den uebrigen Modulen.
 
     bool CoopSelfTestRunning() { return false; }                    // CoopSaveSync.cpp (P281)
+    bool CoopSelfTestNah() { return false; }                        // Mods\ModNewBalanceStrafe.cpp (NB17)
     bool CoopSelfTestHandles(int) { return false; }                 // PacketProcessor.cpp
     void CoopSelfTestReceive(json&, const std::string&) {}          // PacketProcessor.cpp
     void CoopSelfTestPulse() {}                                     // Plugin.cpp

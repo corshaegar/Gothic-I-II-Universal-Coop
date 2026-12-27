@@ -67,6 +67,7 @@ namespace GOTHIC_ENGINE {
     bool CoopRuleTakeOnConnect();   // v110: beim Verbinden gilt der Stand des Hosts
     bool CoopNewGameInfoBlocked();   // v91: CoopNewGame.cpp - gemeinsames neues Spiel: der Host spricht zuerst (Diego)
     void CoopNewGameDialogEnded(const std::string& by, const std::string& npc);
+    bool CoopNewGameStartHold();   // u299 (NB8): CoopNewGame.cpp - der Mitspieler wartet auf den Stand des Hosts
     void CoopTalkLockCheckSoon(const char* why);   // CoopDialogWatch.cpp (u242, P289)
 
 #if COOP_BUILD(Dialog)   // u3: bis u2 nur G1 - Freigabe je Engine in CoopCore.cpp
@@ -163,6 +164,7 @@ namespace GOTHIC_ENGINE {
     static void PartyNoteEntry(const json& jn, const std::string& by);              // u199 (P217), weiter unten
     static void PartyNote(oCNpc* npc, const std::string& client, const char* why);
     static void PartyLeaderClear();
+    static void SummonPulse();                                                    // u299 (NB14), weiter unten
     static int PartyAiv();
     static void HeroStateClear();                                                    // u199 (P221), weiter unten
 
@@ -499,6 +501,17 @@ namespace GOTHIC_ENGINE {
         std::vector<std::string> e;
     };
 
+    // u299 (NB7): Zusatzwerte je NPC (New Balance haengt 400 Ganzzahlen an jedes NPC-Objekt, Skripte: RX_SetNpcVar). Definition in
+    // Mods\CoopMods.cpp (die Datei steht in Sources.h spaeter), hier nur die Deklaration - die Struktur darf nur einmal stehen.
+    struct CoopNpcExtraVar {
+        std::string name;
+        int nr;
+        bool maske;
+    };
+    const std::vector<CoopNpcExtraVar>& CoopNpcExtraVars();
+    int CoopNpcExtraGet(oCNpc* npc, int nr);
+    void CoopNpcExtraSet(oCNpc* npc, int nr, int wert);
+
     // u139 (P138): Felder, die Skripte am NPC direkt setzen. Vom Test-Fenster (b74, Kapitel 4): DIA_DRAGON_SWAMP_EXIT_INFO setzt
     // SWAMPDRAGON.flags = 0, gesprochen hatte der Host. Der Client hoert das Gespraech nie (die Info ist als gehoert abgeglichen), sein
     // Drache blieb unsterblich: Fuehrte er den Kampf, traf er ohne Wirkung ("Schaden 0, HP 750 -> 750"), der Drache konnte nicht sterben.
@@ -508,6 +521,7 @@ namespace GOTHIC_ENGINE {
     // Die wahre Gilde nur ueber die Funktionen - Othello verlegt das Feld (0x7A6 -> 0xA34). Allgemein.
     struct CoopNpcFields {
         int flags, guild, guildTrue, npcType, noFocus;
+        std::vector<int> nx;   // u299 (NB7): Zusatzwerte in der Reihenfolge von CoopNpcExtraVars()
     };
 
     static CoopNpcFields DlgNpcFields(oCNpc* n) {
@@ -521,11 +535,15 @@ namespace GOTHIC_ENGINE {
 #else
         f.noFocus = 0;
 #endif
+        f.nx.reserve(CoopNpcExtraVars().size());   // u299 (NB7)
+        for (const CoopNpcExtraVar& e : CoopNpcExtraVars())
+            f.nx.push_back(CoopNpcExtraGet(n, e.nr));
         return f;
     }
 
     static bool DlgNpcFieldsSame(const CoopNpcFields& a, const CoopNpcFields& b) {
-        return a.flags == b.flags && a.guild == b.guild && a.guildTrue == b.guildTrue && a.npcType == b.npcType && a.noFocus == b.noFocus;
+        return a.flags == b.flags && a.guild == b.guild && a.guildTrue == b.guildTrue && a.npcType == b.npcType && a.noFocus == b.noFocus
+            && a.nx == b.nx;   // u299 (NB7)
     }
 
     static void DlgNpcFieldsDiff(const CoopNpcFields& a, const CoopNpcFields& b, json& jn) {
@@ -539,6 +557,15 @@ namespace GOTHIC_ENGINE {
             jn["nt"] = b.npcType;
         if (a.noFocus != b.noFocus)
             jn["nf"] = b.noFocus;
+        const std::vector<CoopNpcExtraVar>& nx = CoopNpcExtraVars();   // u299 (NB7)
+        if (a.nx.size() == nx.size() && b.nx.size() == nx.size()) {
+            json arr = json::array();
+            for (size_t i = 0; i < nx.size(); i++)
+                if (a.nx[i] != b.nx[i])
+                    arr.push_back({ nx[i].nr, b.nx[i], a.nx[i] });
+            if (!arr.empty())
+                jn["nx"] = arr;
+        }
     }
 
     struct CoopDlgNpc {
@@ -557,6 +584,7 @@ namespace GOTHIC_ENGINE {
         long long exp = 0;   // v31: Erfahrung des eigenen Helden (Quest-EP fuer beide)
         std::map<std::string, int> inv;   // u85: Inventar des eigenen Helden (Instanz -> Menge) - Belohnung aus Gilden-Quests
         int guild = 0;                    // u85: Gilde des eigenen Helden (Aufnahme waehrend des Infos)
+        std::vector<int> jv;              // u299 (NB6): Werte aus "joinVars" - eigener Platz, Heldenwerte fehlen in ints
     };
 
     // u163 (P170): Vom Test-Fenster (b214, Gothic 1 Kapitel 4): Cronos' Handelsfenster hatte dieselben 20 Sorten wie am 2.11. - ohne die Ware aus
@@ -573,6 +601,20 @@ namespace GOTHIC_ENGINE {
     // Mob_CreateItems. Allgemein (G1, G2, Othello).
     static int DlgInvDepth = 0;   // > 0: eigenes Dialogskript laeuft
     static std::map<std::pair<std::string, std::string>, int> DlgInvChanges;   // (NPC, Instanz) -> Menge
+    // u302 (NB37, P440): dasselbe fuer Skripte ausserhalb von Gespraechen, die eine Mod nur auf einem PC laufen laesst (Mods\ModNewBalanceEp.cpp)
+    static int NpcInvMit = 0;   // > 0: so ein Skript laeuft
+    static std::map<std::pair<std::string, std::string>, int> NpcInvAussen;
+
+    // u302 (NB31): Gefunden mit der Questprobe (Mods\ModNewBalanceQuestprobe.cpp), 193 von 198 Gespraechen waren gleich.
+    // P430: EquipItem im Gespraech (New Balance: Elvrich, Brian, Melhior ...) - die Waffe bekam der NPC nur auf dem PC des Sprechenden.
+    // P431: Wld_RemoveItem im Gespraech - Xardas raeumt am Spielanfang fuenf Buecher weg, der Richter legt den heiligen Hammer neu hin; beim
+    // Partner blieb der alte Gegenstand liegen, der Quest-Gegenstand war doppelt da. Beides geht jetzt mit dem Fortschritt hinaus ("eq", "wi").
+    struct DlgItemWeg {
+        std::string inst;
+        zVEC3 pos;
+    };
+    static std::vector<std::pair<std::string, std::string>> DlgEquips;   // (NPC, Instanz)
+    static std::vector<DlgItemWeg> DlgItemsWeg;
 
     struct CoopDlgIntSlot {
         zCPar_Symbol* sym;
@@ -611,8 +653,16 @@ namespace GOTHIC_ENGINE {
 
     // Story-Werte sind kleine Zahlen (Merker, Zaehler, Tage, LOG_*). Grosse Werte koennten Zeiger/Handles von
     // Plugin-Skripten sein (zParserExtender) - nie uebertragen.
+    bool CoopModMaskVar(const char* nm);   // u299 (NB3): Mods\CoopMods.cpp
+    int CoopModMaskMerge(int hier, int vorher, int nachher);   // u299 (NB3)
+
     static bool StoryValueOk(int v) {
         return v > -0x400000 && v < 0x400000;
+    }
+
+    // u299 (NB3): Bitmasken ("maskVars" des Mod-Profils) duerfen auch grosse Werte haben - fuer sie gilt die Grenze nicht
+    static bool StoryValueOk(int v, const char* nm) {
+        return StoryValueOk(v) || CoopModMaskVar(nm);
     }
 
     // --- Heldenwerte (v31) -------------------------------------------------------------------------
@@ -1145,8 +1195,11 @@ namespace GOTHIC_ENGINE {
                     continue;
                 int old = 0;
                 s->GetValue(old, 0);
-                const int val = v.at(1).get<int>();
-                if (old == val || (raiseOnly && val < old))
+                int val = v.at(1).get<int>();
+                const bool maske = raiseOnly && CoopModMaskVar(nm.c_str());   // u299 (NB3): eigene Bits einer Bitmaske bleiben
+                if (maske)
+                    val |= old;
+                if (old == val || (raiseOnly && !maske && val < old))
                     continue;
                 s->SetValue(val, 0);
                 n++;
@@ -1383,6 +1436,8 @@ namespace GOTHIC_ENGINE {
         }
     }
 
+    const std::vector<std::string>& CoopModJoinVars();   // u299 (NB6): Mods\CoopMods.cpp
+
     static void DlgSnapshot(CoopDlgSnap& s) {
         DlgBuildIntSlots();
         s.ints.resize(DlgIntSlots.size());
@@ -1394,6 +1449,17 @@ namespace GOTHIC_ENGINE {
         DlgSnapLog(s.log);
         s.exp = player ? (long long)player->experience_points : 0;
         s.guild = player ? player->guild : 0;
+        s.jv.clear();   // u299 (NB6): Werte aus "joinVars" - Heldenwerte, in DlgIntSlots nie enthalten
+        if (parser) {
+            const std::vector<std::string>& jn = CoopModJoinVars();
+            for (const std::string& name : jn) {
+                zCPar_Symbol* sym = parser->GetSymbol(zSTRING(name.c_str()));
+                int val = 0;
+                if (sym)
+                    sym->GetValue(val, 0);   // ohne Symbol zaehlt der Wert als 0 - die Reihenfolge der Liste bleibt gleich
+                s.jv.push_back(val);
+            }
+        }
         if (player) {   // u85
             player->inventory2.UnpackAllItems();
 #if ENGINE >= Engine_G2
@@ -1446,12 +1512,26 @@ namespace GOTHIC_ENGINE {
         return changed;
     }
 
+    // u299 (NB6): erster Name aus "joinVars", dessen Wert sich zwischen a.jv und b.jv unterscheidet (leer = keiner). Druide und
+    // Schamane waehlt man in einem einmaligen Gespraech, ohne die Gilde zu wechseln - die Werte zaehlen wie ein Gildenbeitritt.
+    // Fehlt ein Platz in einer der beiden Listen (anderer Zaehlerstand des Parsers), zaehlt er nicht.
+    static std::string DlgJoinVarChanged(const CoopDlgSnap& a, const CoopDlgSnap& b) {
+        const std::vector<std::string>& names = CoopModJoinVars();
+        if (names.empty() || a.jv.size() != names.size() || b.jv.size() != names.size())
+            return std::string();
+        for (size_t i = 0; i < names.size(); i++)
+            if (a.jv[i] != b.jv[i])
+                return names[i];
+        return std::string();
+    }
+
     static void DlgSendDiff(const CoopDlgSnap& a, const CoopDlgSnap& b, const std::string& info, const char* what, oCInfo* gInfo = NULL,
         const std::vector<int>* giTest = NULL) {
         // u85: Gilden-Info (Bedingung des Infos bzw. bei einer Auswahl des laufenden Infos), Aufnahme, Belohnung daraus.
         // u86: giTest - abgefragte Gilden vorgegeben (Coop-Testlauf, Schritte "Gilden je Held")
         const std::vector<int> gi = giTest ? *giTest : DlgGuildOfInfo(gInfo);
-        const bool join = b.guild != a.guild;
+        const std::string joinVar = DlgJoinVarChanged(a, b);   // u299 (NB6)
+        const bool join = b.guild != a.guild || !joinVar.empty();   // u299 (NB6)
         json items = json::array();
         if (!gi.empty() && !(gInfo && gInfo->pd.trade))
             for (auto& x : b.inv) {
@@ -1472,7 +1552,8 @@ namespace GOTHIC_ENGINE {
         int nv = 0, nl = 0, np = 0;
         json v = json::array();
         for (size_t i = 0; i < b.ints.size() && i < a.ints.size(); i++)
-            if (a.ints[i] != b.ints[i] && StoryValueOk(a.ints[i]) && StoryValueOk(b.ints[i])) {
+            if (a.ints[i] != b.ints[i] && StoryValueOk(a.ints[i], DlgIntSlots[i].sym->name.ToChar()) &&   // u299 (NB3)
+                StoryValueOk(b.ints[i], DlgIntSlots[i].sym->name.ToChar())) {
                 // u199 (P213): bei Zaehlern ab dem Story-Vergleichsstand - StoryAbsorb setzt ihn danach auf b, eine noch nicht gesendete
                 // Aenderung vor dem Gespraech ginge sonst verloren
                 const int was = StoryReady && i < StoryBaseInts.size() && StoryBaseInts.size() == b.ints.size() ? StoryBaseInts[i] : a.ints[i];
@@ -1543,7 +1624,14 @@ namespace GOTHIC_ENGINE {
                     niText += (niText.empty() ? "" : ", ") + x.first.first + " " + (x.second > 0 ? "+" : "") + std::to_string(x.second) + " " + x.first.second;
             }
         DlgInvChanges.clear();
-        if (info.empty() && !nv && !nl && !np && !xp && items.empty() && !join && ni.empty())
+        json eq = json::array(), wi = json::array();   // u302 (NB31, P430, P431)
+        for (const auto& x : DlgEquips)
+            eq.push_back(json::array({ x.first, x.second }));
+        for (const DlgItemWeg& x : DlgItemsWeg)
+            wi.push_back(json::array({ x.inst, x.pos.n[0], x.pos.n[1], x.pos.n[2] }));
+        DlgEquips.clear();
+        DlgItemsWeg.clear();
+        if (info.empty() && !nv && !nl && !np && !xp && items.empty() && !join && ni.empty() && eq.empty() && wi.empty())
             return;
         if (!info.empty())
             j["i"] = info;
@@ -1565,11 +1653,16 @@ namespace GOTHIC_ENGINE {
             j["it"] = items;
         if (!ni.empty())
             j["ni"] = ni;
+        if (!eq.empty())
+            j["eq"] = eq;
+        if (!wi.empty())
+            j["wi"] = wi;
         DialogSend(j, SYNC_DIALOG_STATE);
         DialogLog("Fortschritt (%s %s): %d Variablen, %d Tagebuch-Themen, %d NPCs, %d EP%s%s%s%s -> Partner", what,
             info.empty() ? "-" : info.c_str(), nv, nl, np, (int)xp,
             gi.empty() ? "" : (" - Gilden-Info (Gilde " + DlgGuildText(gi) + ")").c_str(),
-            join ? (" - Aufnahme in Gilde " + std::to_string(b.guild) + " (beim Partner nicht erzaehlt)").c_str() : "",
+            !joinVar.empty() ? (" - Beitritt (" + joinVar + ", beim Partner nicht erzaehlt)").c_str()   // u299 (NB6)
+                : join ? (" - Aufnahme in Gilde " + std::to_string(b.guild) + " (beim Partner nicht erzaehlt)").c_str() : "",
             items.empty() ? "" : (" - " + std::to_string(items.size()) + " Gegenstandsarten als Belohnung").c_str(),
             ni.empty() ? "" : (" - Inventar von NPCs (" + std::to_string(ni.size()) + "): " + niText).c_str());
     }
@@ -2810,6 +2903,22 @@ namespace GOTHIC_ENGINE {
     void CoopStoryVideoEnd();
     void CoopStoryVideoRemoteTest(long no);   // u247 (P296), CoopNewGame.cpp
 
+    // u301 (P426, Bossprobe New Balance 25.12.2026): Laeuft ein Skript auf beiden PCs (ZS_Dead -> B_DragonKillCounter: Abspann nach dem untoten
+    // Drachen), spielte jeder das Video selbst und danach noch einmal fuer den Partner - es lief zweimal hintereinander. Hat der andere PC dasselbe
+    // Video gerade gezeigt, faellt es weg, bis 15 s nach seinem Ende. Zweimal dasselbe von derselben Seite bleibt
+    static std::map<std::string, long long> VideoEnde[2];   // [0] aus dem eigenen Skript, [1] fuer den Partner: Name in Grossbuchstaben -> Ende
+
+    static bool VideoLiefGerade(zSTRING name, int seite) {
+        name.Upper();
+        auto it = VideoEnde[seite].find(name.ToChar());
+        return it != VideoEnde[seite].end() && GetCurrentMs() < it->second + 15000;
+    }
+
+    static void VideoZuEnde(zSTRING name, int seite) {
+        name.Upper();
+        VideoEnde[seite][name.ToChar()] = GetCurrentMs();
+    }
+
     static void DialogPlayVideo(json& v, long no, const std::string& by, bool test = false) {
         if (!v.is_array() || v.size() != 4 || !v[0].is_string() || !parser || zCParser::GetParser() != parser)
             return;
@@ -2818,6 +2927,10 @@ namespace GOTHIC_ENGINE {
         if (!orig)
             return;
         zSTRING name(v[0].get<std::string>().c_str());
+        if (!test && VideoLiefGerade(name, 0)) {
+            DialogLog("Video von %s: %s - lief hier gerade aus dem eigenen Skript, nicht noch einmal (Nr. %ld, P426)", by.c_str(), name.ToChar(), no);
+            return;
+        }
         DialogPushString(&name);
         if (ex) {
             DialogPushInt(v[1].is_number() ? v[1].get<int>() : 0);
@@ -2832,6 +2945,8 @@ namespace GOTHIC_ENGINE {
         orig();
         CoopStoryVideoEnd();
         VideoReplaying--;
+        if (!test)
+            VideoZuEnde(name, 1);
     }
 
     // u147 (P149, Testlauf b112, 15:37, das Spiel durchgespielt): Der Client fuehrte das letzte Gespraech, B_Extro_Avi spielte die Videos auf beiden PCs, EXITSESSION lief aber nur bei ihm: Er stand im Hauptmenue,
@@ -2881,11 +2996,162 @@ namespace GOTHIC_ENGINE {
         if (jn.contains("nf"))
             npc->noFocus = jn["nf"].get<int>();
 #endif
+        // u299 (NB7): Zusatzwerte des Partners uebernehmen (Reihenfolge/Nummern von CoopNpcExtraVars)
+        {
+            const std::vector<CoopNpcExtraVar>& nx = CoopNpcExtraVars();
+            int geaendert = 0;
+            if (jn.contains("nx") && jn["nx"].is_array())
+                for (const json& e : jn["nx"]) {
+                    if (!e.is_array() || e.size() < 2 || !e[0].is_number_integer() || !e[1].is_number_integer())
+                        continue;
+                    const int nr = e[0].get<int>();
+                    const CoopNpcExtraVar* fund = NULL;
+                    for (const CoopNpcExtraVar& v : nx)
+                        if (v.nr == nr) {
+                            fund = &v;
+                            break;
+                        }
+                    if (!fund)
+                        continue;   // unbekannte Nummer
+                    int neu = e[1].get<int>();
+                    if (fund->maske && e.size() >= 3 && e[2].is_number_integer())
+                        neu = CoopModMaskMerge(CoopNpcExtraGet(npc, nr), e[2].get<int>(), neu);
+                    if (CoopNpcExtraGet(npc, nr) != neu) {
+                        CoopNpcExtraSet(npc, nr, neu);
+                        geaendert++;
+                    }
+                }
+            if (jn.contains("nxa") && jn.contains("nx") && jn["nx"].is_array())   // u299 (NB7): Werte, die im Paket nicht vorkommen, hier loeschen
+                for (const CoopNpcExtraVar& v : nx) {
+                    bool da = false;
+                    for (const json& e : jn["nx"])
+                        if (e.is_array() && e.size() >= 1 && e[0].is_number_integer() && e[0].get<int>() == v.nr) {
+                            da = true;
+                            break;
+                        }
+                    if (!da && CoopNpcExtraGet(npc, v.nr) != 0) {
+                        CoopNpcExtraSet(npc, v.nr, 0);
+                        geaendert++;
+                    }
+                }
+            if (geaendert) {
+                static CoopDiagBudget budgetNx = { 0, 0 };
+                if (CoopDiagAllow(budgetNx, 20))
+                    DialogLog("Zusatzwerte von %s wie beim Partner: %d", n.c_str(), geaendert);
+            }
+        }
         const CoopNpcFields now = DlgNpcFields(npc);
         static CoopDiagBudget budget = { 0, 0 };
-        if (!DlgNpcFieldsSame(was, now) && CoopDiagAllow(budget, 20))
+        // u299 (NB7): die Zeile nur fuer die fuenf alten Felder (die Zusatzwerte haben ihre eigene)
+        const bool altFeld = was.flags != now.flags || was.guild != now.guild || was.guildTrue != now.guildTrue
+            || was.npcType != now.npcType || was.noFocus != now.noFocus;
+        if (altFeld && CoopDiagAllow(budget, 20))
             DialogLog("Felder von %s wie beim Partner: Schutz %d -> %d, Gilde %d -> %d, wahre Gilde %d -> %d, Typ %d -> %d, ohne Fokus %d -> %d", n.c_str(),
                 was.flags, now.flags, was.guild, now.guild, was.guildTrue, now.guildTrue, was.npcType, now.npcType, was.noFocus, now.noFocus);
+    }
+
+    // u300 (NB22, P420, Bossprobe 25.12.2026, Raven): Der Host traf Raven, das Skript setzte ihn dort auf unverwundbar. Vor dem naechsten Takt kam ein
+    // Eintrag des Mitspielers mit einem anderen Wert, danach galt der ganze Stand hier als abgeglichen - die eigene Aenderung ging nie hinaus (Raven
+    // beim Mitspieler verwundbar). Jetzt gelten nur die mitgeschickten Felder als abgeglichen, alles andere vergleicht der naechste Takt. Allgemein
+    static void StoryBaseNachEintrag(oCNpc* npc, const std::string& n, const json& jn, int rtn) {
+        CoopStoryNpcBase neu = { rtn, npc->attitude, DlgNpcFields(npc) };
+        auto alt = StoryBaseNpc.find(n);
+        if (alt != StoryBaseNpc.end()) {
+            const CoopStoryNpcBase& a = alt->second;
+            if (!jn.contains("r"))
+                neu.rtn = a.rtn;
+            if (!jn.contains("at"))
+                neu.att = a.att;
+            if (!jn.contains("fl"))
+                neu.f.flags = a.f.flags;
+            if (!jn.contains("gu"))
+                neu.f.guild = a.f.guild;
+            if (!jn.contains("gt"))
+                neu.f.guildTrue = a.f.guildTrue;
+            if (!jn.contains("nt"))
+                neu.f.npcType = a.f.npcType;
+            if (!jn.contains("nf"))
+                neu.f.noFocus = a.f.noFocus;
+            const std::vector<CoopNpcExtraVar>& nx = CoopNpcExtraVars();
+            if (!jn.contains("nxa") && a.f.nx.size() == nx.size() && neu.f.nx.size() == nx.size())
+                for (size_t i = 0; i < nx.size(); i++) {
+                    bool da = false;
+                    if (jn.contains("nx") && jn["nx"].is_array())
+                        for (const json& e : jn["nx"]) {
+                            if (!e.is_array() || e.size() < 2 || !e[0].is_number_integer() || !e[1].is_number_integer() || e[0].get<int>() != nx[i].nr)
+                                continue;
+                            da = true;
+                            if (nx[i].maske && e.size() >= 3 && e[2].is_number_integer())   // nur die Bits des Partners sind abgeglichen
+                                neu.f.nx[i] = CoopModMaskMerge(a.f.nx[i], e[2].get<int>(), e[1].get<int>());
+                        }
+                    if (!da)
+                        neu.f.nx[i] = a.f.nx[i];
+                }
+        }
+        StoryBaseNpc[n] = neu;
+    }
+
+    // u302 (NB36, P437): Zahlenwerte eines NPCs fuer den Vergleich nach dem Einsetzen (NpcNeuMerken): Art 0 Attribute, 1 Schutz, 2 Schaden,
+    // 3 Trefferchance, 4 Stufe, 5 Skriptwerte. false = gibt es nicht
+    static bool NpcNeuWert(oCNpc* n, int art, int nr, int& v) {
+        if (!n || nr < 0)
+            return false;
+        if (art == 0 && nr < NPC_ATR_MAX)
+            v = n->GetAttribute(nr);
+        else if (art == 1 && nr < oEDamageIndex_MAX)
+            v = n->protection[nr];
+        else if (art == 2 && nr < oEDamageIndex_MAX)
+            v = n->damage[nr];
+#if ENGINE >= Engine_G2
+        else if (art == 3 && nr < NPC_HITCHANCE_MAX)
+            v = n->hitChance[nr];
+#endif
+        else if (art == 4 && nr == 0)
+            v = n->level;
+        else if (art == 5 && nr < COOP_AIV_MAX)
+            v = n->aiscriptvars[nr];
+        else
+            return false;
+        return true;
+    }
+
+    // Werte {Art, Nummer, vorher, nachher} vom PC des Skripts - nur dort, wo hier noch "vorher" steht: Was Schwierigkeitsgrad oder Kampf hier schon
+    // geaendert haben, bleibt. Hoechstwerte (Leben, Mana) zuerst
+    static void NpcNeuAnwenden(oCNpc* npc, const std::string& n, const json& w) {
+        if (!w.is_array() || npc->IsDead())
+            return;
+        int gesetzt = 0, anders = 0;
+        for (int runde = 0; runde < 2; runde++)
+            for (const json& e : w) {
+                if (!e.is_array() || e.size() != 4 || !e[0].is_number_integer() || !e[1].is_number_integer() || !e[2].is_number_integer() ||
+                    !e[3].is_number_integer())
+                    continue;
+                const int art = e[0].get<int>(), nr = e[1].get<int>(), nach = e[3].get<int>();
+                int jetzt = 0;
+                if ((art == 0 && (nr == NPC_ATR_HITPOINTSMAX || nr == NPC_ATR_MANAMAX)) != (runde == 0) || art == 5 || !NpcNeuWert(npc, art, nr, jetzt) ||
+                    jetzt == nach)
+                    continue;
+                if (jetzt != e[2].get<int>()) {
+                    anders++;
+                    continue;
+                }
+                if (art == 0)
+                    npc->SetAttribute(nr, nach);
+                else if (art == 1)
+                    npc->protection[nr] = nach;
+                else if (art == 2)
+                    npc->damage[nr] = nach;
+#if ENGINE >= Engine_G2
+                else if (art == 3)
+                    npc->hitChance[nr] = nach;
+#endif
+                else
+                    npc->level = nach;
+                gesetzt++;
+            }
+        static CoopDiagBudget budget = { 0, 0 };
+        if (CoopDiagAllow(budget, 20))
+            DialogLog("Werte von %s nach dem Einsetzen wie beim Partner: %d gesetzt, %d hier schon anders (P437)", n.c_str(), gesetzt, anders);
     }
 
     // NPC-Zustand des Partners (aivar, Haltung, Tagesablauf, u139 Skriptfelder) anwenden; false = NPC hier (noch) unbekannt
@@ -2900,6 +3166,8 @@ namespace GOTHIC_ENGINE {
                 if (i >= 0 && i < COOP_AIV_MAX)   // u3: G1 50, G2 100
                     npc->aiscriptvars[i] = a.at(1).get<int>();
             }
+        if (jn.contains("w"))   // u302 (NB36, P437)
+            NpcNeuAnwenden(npc, n, jn["w"]);
         if (jn.contains("at") && npc->attitude != jn["at"].get<int>())   // v110: nur bei Abweichung (Gesamtliste beim RESYNC)
             npc->SetAttitude(jn["at"].get<int>());
         if (jn.contains("tt"))
@@ -2922,7 +3190,7 @@ namespace GOTHIC_ENGINE {
         if (!TriaPartner(npc))   // u231 (P276): Gilde, Typ und Merker liegen im Tausch beim anderen Objekt
             DialogApplyNpcFields(npc, n, jn);
         if (StoryReady && !TriaPartner(npc))   // v31: kein Echo im Story-Takt
-            StoryBaseNpc[n] = { rtnNow, npc->attitude, DlgNpcFields(npc) };
+            StoryBaseNachEintrag(npc, n, jn, rtnNow);   // u300 (P420)
         return true;
     }
 
@@ -3007,6 +3275,16 @@ namespace GOTHIC_ENGINE {
             jn["gt"] = f.guildTrue;
             jn["nt"] = f.npcType;
             jn["nf"] = f.noFocus;
+            if (!CoopNpcExtraVars().empty()) {   // u299 (NB7): Zusatzwerte - "nxa" sagt, dass die Liste vollstaendig ist
+                jn["nxa"] = 1;
+                json arr = json::array();
+                for (const CoopNpcExtraVar& v : CoopNpcExtraVars()) {
+                    const int wert = CoopNpcExtraGet(npc, v.nr);
+                    if (wert != 0)
+                        arr.push_back({ v.nr, wert });
+                }
+                jn["nx"] = arr;
+            }
             p.push_back(jn);
         }
         if (p.empty())
@@ -3136,6 +3414,39 @@ namespace GOTHIC_ENGINE {
         return changed;   // u160 (P166)
     }
 
+    // u299 (NB17): Quest-Gegenstand, den beide Helden bekommen und abgeben (CoopDialogSync.cpp, "mi")? Ueblich ist dafuer das Zeichen
+    // ITM_FLAG_MI (Skripte: ITEM_MISSION). In New Balance tragen es 3222 von 3382 Gegenstaenden, auch Gold, Traenke und Waffen - der erste Lauf
+    // haette alles geteilt und beim Benutzen beiden weggenommen. Nennt das Profil "missionItems", gilt darum nur diese Liste
+    const std::vector<std::string>& CoopModMissionItems();   // Mods\CoopMods.cpp
+
+    bool CoopIstMission(oCItem* it) {
+        if (!it)
+            return false;
+        const std::vector<std::string>& liste = CoopModMissionItems();
+        if (liste.empty())
+            return it->HasFlag(ITM_FLAG_MI) != 0;
+        static std::vector<int> nummern;   // Nummern der Instanzen, sortiert - gefragt wird je Gegenstand im Inventar
+        static zCParser* fuer = NULL;
+        static int anzahl = -1;
+        if (!parser)
+            return false;
+        const int jetzt = parser->symtab.table.GetNum();
+        if (fuer != parser || anzahl != jetzt) {   // andere oder nachgeladene Skripte
+            fuer = parser;
+            anzahl = jetzt;
+            nummern.clear();
+            for (const std::string& s : liste) {
+                const int nr = parser->GetIndex(zSTRING(s.c_str()));
+                if (nr > 0)
+                    nummern.push_back(nr);
+            }
+            std::sort(nummern.begin(), nummern.end());
+            OthelloCompatLog("Quest-Gegenstaende: %u von %u aus dem Profil stehen in den Skripten - nur sie bekommen und verlieren beide",
+                (unsigned)nummern.size(), (unsigned)liste.size());
+        }
+        return std::binary_search(nummern.begin(), nummern.end(), it->GetInstance());
+    }
+
     static void MiCount(std::map<std::string, int>& out) {
         out.clear();
         if (!player)
@@ -3143,12 +3454,12 @@ namespace GOTHIC_ENGINE {
         player->inventory2.UnpackAllItems();
 #if ENGINE >= Engine_G2
         for (zCListSort<oCItem>* n = player->inventory2.inventory.next; n; n = n->next)
-            if (n->data && n->data->HasFlag(ITM_FLAG_MI))
+            if (CoopIstMission(n->data))
                 out[n->data->GetInstanceName().ToChar()] += CoopItemAmount(n->data);
 #else
         for (int c = 0; c < INV_MAX; c++)
             for (zCListSort<oCItem>* n = player->inventory2.inventory[c].next; n; n = n->next)
-                if (n->data && n->data->HasFlag(ITM_FLAG_MI))
+                if (CoopIstMission(n->data))
                     out[n->data->GetInstanceName().ToChar()] += CoopItemAmount(n->data);
 #endif
     }
@@ -3158,12 +3469,12 @@ namespace GOTHIC_ENGINE {
             return NULL;
 #if ENGINE >= Engine_G2
         for (zCListSort<oCItem>* n = player->inventory2.inventory.next; n; n = n->next)
-            if (n->data && n->data->HasFlag(ITM_FLAG_MI) && inst == n->data->GetInstanceName().ToChar())
+            if (CoopIstMission(n->data) && inst == n->data->GetInstanceName().ToChar())
                 return n->data;
 #else
         for (int c = 0; c < INV_MAX; c++)
             for (zCListSort<oCItem>* n = player->inventory2.inventory[c].next; n; n = n->next)
-                if (n->data && n->data->HasFlag(ITM_FLAG_MI) && inst == n->data->GetInstanceName().ToChar())
+                if (CoopIstMission(n->data) && inst == n->data->GetInstanceName().ToChar())
                     return n->data;
 #endif
         return NULL;
@@ -3183,12 +3494,12 @@ namespace GOTHIC_ENGINE {
         player->inventory2.UnpackAllItems();
 #if ENGINE >= Engine_G2
         for (zCListSort<oCItem>* n = player->inventory2.inventory.next; n; n = n->next)
-            if (n->data && n->data->HasFlag(ITM_FLAG_MI))
+            if (CoopIstMission(n->data))
                 its.push_back(n->data);
 #else
         for (int c = 0; c < INV_MAX; c++)
             for (zCListSort<oCItem>* n = player->inventory2.inventory[c].next; n; n = n->next)
-                if (n->data && n->data->HasFlag(ITM_FLAG_MI))
+                if (CoopIstMission(n->data))
                     its.push_back(n->data);
 #endif
         int neu = 0, weg = 0;
@@ -3201,7 +3512,7 @@ namespace GOTHIC_ENGINE {
             }
         if (CoopTruheObj)
             for (zCListSort<oCItem>* n = CoopTruheObj->containList.next; n; n = n->next)
-                if (n->data && n->data->HasFlag(ITM_FLAG_MI) && MiKennSetzen(n->data, false))
+                if (CoopIstMission(n->data) && MiKennSetzen(n->data, false))
                     weg++;
         if (neu)
             DialogLog("Missions-Gegenstaende: %d gekennzeichnet (gemeinsam): %s", neu, namen.c_str());
@@ -3394,7 +3705,7 @@ namespace GOTHIC_ENGINE {
                     oCItem* it = CreateCoopItem(idx);
                     if (!it)
                         break;
-                    if (!it->HasFlag(ITM_FLAG_MI)) {   // nur Missions-Gegenstaende
+                    if (!CoopIstMission(it)) {   // nur Missions-Gegenstaende
                         it->Release();
                         break;
                     }
@@ -3449,6 +3760,8 @@ namespace GOTHIC_ENGINE {
         WorldSyncApplying--;
         return d;
     }
+
+    static bool DlgEquipApply(oCNpc* npc, const std::string& inst);   // u302 (NB31, P430)
 
     // u201 (P226, Durchsicht LoA, Liste Nr. 10): Welt-Objekte, die Skripte per Ikarus im eigenen Prozess aendern - LoA: Kollision der Barrikade
     // beim Nest-Ausheben (Kapitel 5: NESTAUSHEBEN_SETMOVERCOLLISION nur beim Sprechenden - beim Partner blieb sie fest, er kam nicht durch),
@@ -3674,7 +3987,7 @@ namespace GOTHIC_ENGINE {
                 const int ele = sym && sym->ele > 1 ? (int)sym->ele : 1;
                 int val = v.at(2).get<int>();   // u220 (P258): bei Ablauf-Zaehlern unten auf den Start gesetzt
                 if (!sym || sym->type != zPAR_TYPE_INT || (sym->flags & (zPAR_FLAG_CONST | zPAR_FLAG_CLASSVAR)) || k < 0 || k >= ele
-                    || !StoryValueOk(val) || StoryIsHeroVar(sym) || DlgNeverSync(sym->name.ToChar())   // v31: Heldenwerte nie uebernehmen (auch von aelteren Fassungen)
+                    || !StoryValueOk(val, sym->name.ToChar()) || StoryIsHeroVar(sym) || DlgNeverSync(sym->name.ToChar())   // v31: Heldenwerte nie uebernehmen (auch von aelteren Fassungen), u299 (NB3)
                     || (e.contains("q") && DlgGuildVars.count(sym)))   // u85: Werte aus Gilden-Infos nicht ueber den Story-Abgleich
                     continue;
                 // u261 (P314, Xeres-Volltest 14.11.: der Host schloss MOD_BLUTCOUNTER und TIMECOUNTER_SEK nach 21 s aus ("aendert sich
@@ -3714,8 +4027,9 @@ namespace GOTHIC_ENGINE {
                 // u199 (P213): Zaehler aus "deltaVars" - die Aenderung des Absenders (alter Wert im Paket) zum eigenen Wert zaehlen, damit ein
                 // eigener, noch nicht gesendeter Schritt erhalten bleibt; der Vergleichsstand rueckt nur um diese Aenderung (der eigene geht noch hinaus)
                 const bool delta = v.size() >= 4 && v.at(3).is_number_integer() && CoopModDeltaVar(sym->name.ToChar());
+                const bool maske = !delta && v.size() >= 4 && v.at(3).is_number_integer() && CoopModMaskVar(sym->name.ToChar());   // u299 (NB3)
                 const int step = delta ? val - v.at(3).get<int>() : 0;
-                const int now = delta ? old + step : val;
+                const int now = delta ? old + step : maske ? CoopModMaskMerge(old, v.at(3).get<int>(), val) : val;
                 if (delta && !StoryValueOk(now))
                     continue;
                 // u204 (P236, Durchsicht Archolos: B_RANDOMEVENT_RANDOMIZER wuerfelt am Tageswechsel ueber 100 RND_*-Werte auf beiden PCs):
@@ -3724,7 +4038,7 @@ namespace GOTHIC_ENGINE {
                 // Stand beruht (alter Wert des Clients != Wert hier) und er selbst den Wert in den letzten 10 s geaendert hat oder die
                 // Aenderung noch nicht gesendet ist; sein Wert geht im naechsten Takt noch einmal an alle. Eine Aenderung auf dem Stand des
                 // Hosts gilt wie bisher. Nicht fuer "deltaVars" (dort zaehlen beide Schritte). Allgemein.
-                if (!delta && ServerThread && by != DialogMe() && v.size() >= 4 && v.at(3).is_number_integer() && val != old && v.at(3).get<int>() != old) {
+                if (!delta && !maske && ServerThread && by != DialogMe() && v.size() >= 4 && v.at(3).is_number_integer() && val != old && v.at(3).get<int>() != old) {
                     auto cs = DlgSlotIndex.find(std::make_pair(sym, k));
                     const int si = cs != DlgSlotIndex.end() ? cs->second : -1;
                     const bool unsent = (StoryReady || StoryLevelChange) && si >= 0 && si < (int)StoryBaseInts.size() && StoryBaseInts[si] != old;
@@ -3751,6 +4065,8 @@ namespace GOTHIC_ENGINE {
                 if ((StoryReady || StoryLevelChange) && slot != DlgSlotIndex.end() && slot->second < (int)StoryBaseInts.size()) {
                     if (delta)
                         StoryBaseInts[slot->second] += step;
+                    else if (maske)   // u299 (NB3): nur die Bits des Partners ruecken weiter, eigene, noch nicht gesendete Bits gehen hinaus
+                        StoryBaseInts[slot->second] = CoopModMaskMerge(StoryBaseInts[slot->second], v.at(3).get<int>(), val);
                     else
                         StoryBaseInts[slot->second] = val;
                 }
@@ -3814,6 +4130,27 @@ namespace GOTHIC_ENGINE {
                 (std::to_string(done) + " von " + std::to_string(e["ni"].size()) + " uebernommen" + (miss ? " (" + std::to_string(miss) + " nicht ganz)" : "") +
                     " - " + text).c_str() : "andere Welt - nicht uebernommen");
         }
+        if (e.contains("eq") && e["eq"].is_array() && sameWorld)   // u302 (NB31, P430)
+            for (auto& x : e["eq"]) {
+                if (!x.is_array() || x.size() != 2 || !x.at(0).is_string() || !x.at(1).is_string())
+                    continue;
+                const std::string n = x.at(0).get<std::string>(), inst = x.at(1).get<std::string>();
+                const bool ok = DlgEquipApply(DialogNpcByName(n), inst);
+                DialogLog("Ausruestung aus dem Gespraech von %s: %s legt %s an%s (P430)", by.c_str(), n.c_str(), inst.c_str(), ok ? "" : " - hier nicht moeglich");
+            }
+        if (e.contains("wi") && e["wi"].is_array() && sameWorld)   // u302 (NB31, P431)
+            for (auto& x : e["wi"]) {
+                if (!x.is_array() || x.size() != 4 || !x.at(0).is_string() || !x.at(1).is_number() || !x.at(2).is_number() || !x.at(3).is_number())
+                    continue;
+                const std::string inst = x.at(0).get<std::string>();
+                oCItem* item = FindLooseItem(inst, zVEC3(x.at(1).get<float>(), x.at(2).get<float>(), x.at(3).get<float>()), 500.f);
+                if (item) {
+                    WorldSyncApplying++;
+                    ogame->GetGameWorld()->RemoveVob(item);
+                    WorldSyncApplying--;
+                }
+                DialogLog("Gegenstand aus der Welt genommen (Gespraech von %s): %s%s (P431)", by.c_str(), inst.c_str(), item ? "" : " - lag hier nicht");
+            }
         int xpGiven = 0;
         if (e.contains("xp") && e["xp"].is_number()) {   // v31: Quest-EP auch fuer den eigenen Helden
             const int xp = e["xp"].get<int>();
@@ -3840,7 +4177,7 @@ namespace GOTHIC_ENGINE {
                     oCItem* it = CreateCoopItem(idx);
                     if (!it)
                         break;
-                    if (it->HasFlag(ITM_FLAG_MI)) {   // u96: Missions-Gegenstaende kommen gespiegelt ("mi") - nicht noch einmal
+                    if (CoopIstMission(it)) {   // u96: Missions-Gegenstaende kommen gespiegelt ("mi") - nicht noch einmal
                         it->Release();
                         break;
                     }
@@ -4017,7 +4354,7 @@ namespace GOTHIC_ENGINE {
             const int old = StoryBaseInts[i];
             const char* nm = DlgIntSlots[i].sym->name.ToChar();
             if (cur == old || (i < StoryNoisy.size() && StoryNoisy[i]) || StoryIgnored(nm) || DlgGuildVars.count(DlgIntSlots[i].sym) ||
-                !StoryValueOk(cur) || !StoryValueOk(old) || DlgStartVarHold(DlgIntSlots[i].sym, cur, old))   // u207 (P241)
+                !StoryValueOk(cur, nm) || !StoryValueOk(old, nm) || DlgStartVarHold(DlgIntSlots[i].sym, cur, old))   // u207 (P241), u299 (NB3)
                 continue;
             v.push_back(DlgVarEntry(DlgIntSlots[i].sym, DlgIntSlots[i].idx, cur, old));   // u199 (P213)
             if (names.size() < 300)
@@ -4108,7 +4445,7 @@ namespace GOTHIC_ENGINE {
                 DialogLog("Story-Abgleich: %s aendert sich staendig - fuer diese Sitzung ausgeschlossen", nm);
                 continue;
             }
-            if (!StoryValueOk(cur) || !StoryValueOk(old)) {
+            if (!StoryValueOk(cur, nm) || !StoryValueOk(old, nm)) {   // u299 (NB3)
                 StoryNoisy[i] = 1;
                 DialogLog("Story-Abgleich: %s haelt grosse Werte (%d) - vermutlich Zeiger, ausgeschlossen", nm, cur);
                 continue;
@@ -4153,15 +4490,17 @@ namespace GOTHIC_ENGINE {
                 jn["at"] = att;
             DlgNpcFieldsDiff(f->second.f, fields, jn);
             f->second = { rtn, att, fields };
-            if (jn.empty() || StoryNpcNoisy.count(name))
+            // u299 (NB7): nur flackernde Zusatzwerte zaehlen getrennt - der Tagesablauf darf deshalb nicht ausgeschlossen werden
+            const std::string key = jn.size() == 1 && jn.contains("nx") ? name + "|nx" : name;
+            if (jn.empty() || StoryNpcNoisy.count(key))
                 continue;
-            auto& times = StoryNpcTimes[name];
+            auto& times = StoryNpcTimes[key];
             times.push_back(CurrentMs);
             while (!times.empty() && times.front() < CurrentMs - 30000)
                 times.pop_front();
             if (times.size() > 6) {
-                StoryNpcNoisy.insert(name);
-                DialogLog("Story-Abgleich: NPC %s wechselt Tagesablauf/Haltung staendig - fuer diese Sitzung ausgeschlossen", name.c_str());
+                StoryNpcNoisy.insert(key);
+                DialogLog("Story-Abgleich: NPC %s wechselt Tagesablauf/Haltung staendig - fuer diese Sitzung ausgeschlossen", key.c_str());
                 continue;
             }
             jn["n"] = name;
@@ -4247,7 +4586,18 @@ namespace GOTHIC_ENGINE {
         return ClientThread && !ServerThread && !HostEvApplying && DialogSyncAktiv() && CoopPlayerInMyWorld("HOST");
     }
 
+    // u303 (NB40, P444): Merker, die den laufenden Aufruf nur einmal zulassen (HostEvRoutineSkip) - die Anfrage an den Host nimmt sie mit
+    static json HostEvEinmal = json::array();
+    static int HostEvEinmalLauf = 0, HostEvStateLauf = 0;   // HostEvStateLauf zaehlt jeden Lauf von DoAIState
+
     static void HostEvSend(json& j) {
+        if (!HostEvEinmal.empty()) {
+            if (!ServerThread && HostEvEinmalLauf == HostEvStateLauf) {
+                j["mk"] = HostEvEinmal;
+                j["lauf"] = HostEvEinmalLauf;
+            }
+            HostEvEinmal = json::array();
+        }
         // u229 (P273): Anfrage des Clients aus der eigenen Kopie eines Ablaufs, den der Host begann - so weit (ms) schaut der Host nach
         // seinem eigenen Gegenstueck zurueck
         if (!ServerThread && GetCurrentMs() < DlgLateSeqUntilMs && j.contains("f") && j["f"].is_string()) {
@@ -4337,6 +4687,74 @@ namespace GOTHIC_ENGINE {
         }
     }
 
+    // u302 (NB36, P437, Proben in allen Welten 26.12.): Skripte setzen einen NPC ein und aendern ihn gleich danach (New Balance: 55 Funktionen -
+    // unverwundbar, Gilde, Tagesablauf, Staerke, Leben). Beim Partner entsteht er aus seiner Instanz, und der Story-Takt merkte sich einen neuen
+    // Namen nur - die Aenderung ging nie hinaus (der Hohepriester der Insel: beim Host unverwundbar, beim Client nicht). Jetzt haelt der PC des
+    // Skripts den Stand gleich nach dem Einsetzen fest, vergleicht im naechsten Spieltakt (dann ist das Skript zu Ende) und schickt den
+    // Unterschied, sobald der NPC den gemeinsamen Namen hat (NpcNeuPulse). Allgemein (G1/G2)
+    struct CoopNpcNeu {
+        oCNpc* npc;   // nur zum Wiederfinden (in der NPC-Liste der Welt gesucht), keine Referenz
+        int inst;
+        long long ms;
+        bool fertig;   // jn und nach sind gefuellt
+        int rtn, att, tatt;
+        CoopNpcFields f;
+        std::vector<int> werte;   // NpcNeuWert, alle Arten nacheinander
+        json jn;
+        CoopStoryNpcBase nach;
+    };
+    static std::vector<CoopNpcNeu> NpcNeu;
+
+    static void NpcNeuMerken(void* vob) {
+        if (!vob || NpcNeu.size() >= 300 || !DialogSyncAktiv() || PlayerNpcs.empty())
+            return;
+        oCNpc* npc = (oCNpc*)vob;
+        CoopNpcNeu x;
+        x.npc = npc;
+        x.inst = npc->GetInstance();
+        x.ms = GetCurrentMs();
+        x.fertig = false;
+        x.rtn = npc->daily_routine;
+        x.att = npc->attitude;
+        x.tatt = npc->tmp_attitude;
+        x.f = DlgNpcFields(npc);
+        for (int art = 0; art <= 5; art++)
+            for (int nr = 0, v = 0; NpcNeuWert(npc, art, nr, v); nr++)
+                x.werte.push_back(v);
+        NpcNeu.push_back(x);
+    }
+
+    // Was hat das Skript seit dem Einsetzen geaendert?
+    static void NpcNeuVergleich(CoopNpcNeu& x) {
+        oCNpc* npc = x.npc;
+        x.nach = { npc->daily_routine, npc->attitude, DlgNpcFields(npc) };
+        x.jn = json::object();
+        zCPar_Symbol* r = x.nach.rtn != x.rtn ? parser->GetSymbol(x.nach.rtn) : NULL;
+        if (r)
+            x.jn["r"] = r->name.ToChar();
+        if (npc->attitude != x.att)
+            x.jn["at"] = npc->attitude;
+        if (npc->tmp_attitude != x.tatt)
+            x.jn["tt"] = npc->tmp_attitude;
+        DlgNpcFieldsDiff(x.f, x.nach.f, x.jn);
+        json a = json::array(), w = json::array();
+        size_t i = 0;
+        for (int art = 0; art <= 5; art++)
+            for (int nr = 0, v = 0; NpcNeuWert(npc, art, nr, v) && i < x.werte.size(); nr++, i++) {
+                if (v == x.werte[i])
+                    continue;
+                if (art == 5)
+                    a.push_back({ nr, v });
+                else
+                    w.push_back({ art, nr, x.werte[i], v });
+            }
+        if (!a.empty())
+            x.jn["a"] = a;
+        if (!w.empty())
+            x.jn["w"] = w;
+        x.fertig = true;
+    }
+
     // Original hier ausfuehren (Parameter wieder auf den Stapel) und das neue Objekt merken: zCParser::CreateInstance setzt den Zeiger
     // im Instanz-Symbol, er wechselt also genau dann, wenn das Original etwas angelegt hat
     static void HostEvInsertHere(CoopParserExternal2 orig, int inst, zSTRING& wp, bool npc) {
@@ -4353,6 +4771,8 @@ namespace GOTHIC_ENGINE {
             std::vector<CoopPendingInsert>& list = npc ? HostEvPendingNpc : HostEvPendingItem;
             HostEvPendingExpire(list);
             list.push_back({ s->name.ToChar(), wp.ToChar(), (void*)s->offset, GetCurrentMs() });
+            if (npc)
+                NpcNeuMerken((void*)s->offset);   // u302 (NB36, P437)
         }
     }
 
@@ -4423,9 +4843,23 @@ namespace GOTHIC_ENGINE {
         return !(aiv >= 0 && npc->aiscriptvars[aiv]);
     }
 
+    // u303 (NB40, P444): Steht der Aufruf in einem Block, den ein gemeinsamer Merker nur einmal zulaesst, entfaellt er nicht: Der Merker kaeme zum Host, und
+    // der liesse den Block aus. Der Client fragt an, legt aber selbst nichts an - vielleicht hat es der Host eben schon gemeldet (CoopSzenen.cpp)
+    json CoopEinmalMerker();
+    bool CoopEinmalAnnehmen(const json& e, const std::string& by);
+
     static bool HostEvRoutineSkip(const char* ext, const std::string& arg) {
         if (!HostEvInHostRoutine())
             return false;
+        HostEvEinmal = CoopEinmalMerker();
+        if (!HostEvEinmal.empty()) {
+            HostEvEinmalLauf = HostEvStateLauf;
+            static CoopDiagBudget einmal = { 0, 0 };
+            if (CoopDiagAllow(einmal, 30))
+                DialogLog("Host-Ereignis: %s(%s) aus dem Tagesablauf von %s (%s), Merker %s - der Host macht es auf Anfrage (P444)", ext, arg.c_str(),
+                    DialogNpcName(HostEvStateNpc).c_str(), HostEvStateNpc->state.curState.name.ToChar(), HostEvEinmal.dump().c_str());
+            return false;
+        }
         CoopTestRoutineSkipped++;
         static CoopDiagBudget budget = { 0, 0 };
         if (CoopDiagAllow(budget, 30))
@@ -4446,10 +4880,22 @@ namespace GOTHIC_ENGINE {
     static std::vector<int> ReplayIntVals;
     static int ReplayIntSymCount = -1;
     static int CoopTestReplaySwallowed = 0, CoopTestReplayRestored = 0;   // Coop-Testlauf
+    static int CoopTestAnlegenAus = 0;                                    // u303 (NB43): Mods\ModNewBalance.cpp
+    // u303 (NB43, P449): Manche Zauber schreiben HERO direkt, das ist beim Nachspielen der falsche Held: "Heiliges Licht" von New Balance gab dem Mitspieler
+    // mit jedem Wirken 75 Magieschutz dazu, die Unsichtbarkeit setzte ihm NPC_FLAG_GHOST und nahm es nie zurueck. Schutz und Flaggen kommen deshalb danach
+    // auf den alten Stand. Erfahrung aus Quest-Zaubern bleibt: Die sollen beide bekommen
+    static oCNpc* ReplayHeld = NULL;
+    static int ReplayFlaggen = 0, ReplaySchutz[oEDamageIndex_MAX];
 
     void CoopSpellReplayBegin() {
         if (CoopSpellReplayDepth++ > 0 || !parser)
             return;
+        ReplayHeld = player;
+        if (player) {
+            ReplayFlaggen = player->variousFlags;
+            for (int i = 0; i < oEDamageIndex_MAX; i++)
+                ReplaySchutz[i] = player->protection[i];
+        }
         const int cnt = parser->symtab.table.GetNum();
         if (cnt != ReplayIntSymCount) {
             ReplayIntSlots.clear();
@@ -4481,6 +4927,21 @@ namespace GOTHIC_ENGINE {
             return;
         int n = 0;
         std::string names;
+        if (player && ReplayHeld == player) {
+            if (player->variousFlags != ReplayFlaggen) {
+                names += "Flaggen des eigenen Helden=" + std::to_string(player->variousFlags) + "->" + std::to_string(ReplayFlaggen);
+                player->variousFlags = ReplayFlaggen;
+                n++;
+            }
+            for (int i = 0; i < oEDamageIndex_MAX; i++)
+                if (player->protection[i] != ReplaySchutz[i]) {
+                    names += (names.empty() ? "Schutz " : ", Schutz ") + std::to_string(i) + " des eigenen Helden=" + std::to_string(player->protection[i]) + "->" +
+                        std::to_string(ReplaySchutz[i]);
+                    player->protection[i] = ReplaySchutz[i];
+                    n++;
+                }
+        }
+        ReplayHeld = NULL;
         for (size_t i = 0; i < ReplayIntSlots.size() && i < ReplayIntVals.size(); i++) {
             int v = 0;
             ReplayIntSlots[i].first->GetValue(v, ReplayIntSlots[i].second);
@@ -4512,9 +4973,11 @@ namespace GOTHIC_ENGINE {
         CoopSpellReplayEnd("abgebrochen");
     }
 
+    bool CoopNbCallbackForeign();   // u299 (NB11): Mods\ModNewBalance.cpp
+
     // Nachspielen eines Zaubers: das External wirkungslos machen (Parameter vom Stapel nehmen). Bei true sofort mit 0 zurueck
     static bool HostEvReplaySwallow(const char* ext) {
-        if (CoopSpellReplayDepth <= 0 || zCParser::GetParser() != parser)
+        if ((CoopSpellReplayDepth <= 0 && !CoopNbCallbackForeign()) || zCParser::GetParser() != parser)   // u299 (NB11)
             return false;
         zCParser* p = zCParser::GetParser();
         zSTRING s;
@@ -4536,10 +4999,18 @@ namespace GOTHIC_ENGINE {
         }
         else
             return false;
-        CoopTestReplaySwallowed++;
+        const bool zauber = CoopSpellReplayDepth > 0;   // u299 (NB11): ein fremder Rueckruf der Mod zaehlt nicht als Zauber
+        if (zauber)
+            CoopTestReplaySwallowed++;
         static CoopDiagBudget budget = { 0, 0 };
-        if (CoopDiagAllow(budget, 20))
-            DialogLog("Zauber der Figur nachgespielt: %s(%s) ohne Wirkung (P216 - wirkt beim Zaubernden)", ext, s.IsEmpty() ? "" : s.ToChar());
+        if (CoopDiagAllow(budget, 20)) {
+            if (zauber)
+                DialogLog("Zauber der Figur nachgespielt: %s(%s) ohne Wirkung (P216 - wirkt beim Zaubernden)", ext,
+                    s.IsEmpty() ? "" : s.ToChar());
+            else
+                DialogLog("Rueckruf der Mod: %s(%s) ohne Wirkung (NB11 - wirkt bei dem PC, der den Gegner fuehrt)", ext,
+                    s.IsEmpty() ? "" : s.ToChar());
+        }
         return true;
     }
 
@@ -4565,7 +5036,11 @@ namespace GOTHIC_ENGINE {
             }
             DialogPushInt(inst);   // wieder hinlegen, das Original holt sie selbst
             DialogPushString(&wp);
-            return OrigWldInsertNpc ? OrigWldInsertNpc() : 0;
+            const int vorher = s ? s->offset : 0;
+            const int ergebnis = OrigWldInsertNpc ? OrigWldInsertNpc() : 0;
+            if (s && s->offset && s->offset != vorher)
+                NpcNeuMerken((void*)s->offset);   // u302 (NB36, P437)
+            return ergebnis;
         }
         zCParser* p = zCParser::GetParser();
         zSTRING wp;
@@ -4585,6 +5060,8 @@ namespace GOTHIC_ENGINE {
         j["inst"] = s ? s->name.ToChar() : "";
         j["wp"] = wp.ToChar();
         HostEvSend(j);
+        if (HostEvInHostRoutine())   // u303 (NB40, P444)
+            return 0;
         HostEvInsertHere(OrigWldInsertNpc, inst, wp, true);   // u199 (P212): gleich hier, die Meldung des Hosts uebernimmt ihn
         DialogLog("Host-Ereignis: Wld_InsertNpc(%s, %s) -> Anfrage an den Host, hier gleich angelegt (P212)",
             s ? s->name.ToChar() : "?", wp.ToChar());
@@ -4769,6 +5246,8 @@ namespace GOTHIC_ENGINE {
             j["inst"] = s ? s->name.ToChar() : "";
             j["wp"] = wp.ToChar();
             HostEvSend(j);
+            if (HostEvInHostRoutine())   // u303 (NB40, P444)
+                return 0;
             HostEvInsertHere(OrigWldInsertItem, inst, wp, false);   // u199 (P212): gleich hier, die Meldung des Hosts legt ihn nicht noch einmal an
             DialogLog("Host-Ereignis: Wld_InsertItem(%s, %s) -> Anfrage an den Host, hier gleich angelegt (P212)",
                 s ? s->name.ToChar() : "?", wp.ToChar());
@@ -4834,6 +5313,22 @@ namespace GOTHIC_ENGINE {
         return npc;
     }
 
+    // wartende Befehle eines NPCs (schon geloeschte zaehlen nicht)
+    static int HostEvQueue(oCNpc* npc) {
+        zCEventManager* em = npc ? npc->GetEM(TRUE) : NULL;
+        int n = 0;
+        for (int i = 0; em && i < em->GetNumMessages(); i++) {
+            zCEventMessage* m = em->GetEventMessage(i);
+            if (m && !m->IsDeleted())
+                n++;
+        }
+        return n;
+    }
+
+    // u304 (P460, voller Lauf Gothic I 26.12.2026: die Fleischwanze war 8,5 s nach AI_Teleport des Clients beim Host noch am alten Platz):
+    // AI_Teleport springt nicht sofort, es stellt sich in die Befehlsliste. Beim Client ist die leer (der Tagesablauf laeuft beim Host, und
+    // viele Skripte leeren sie davor selbst mit Npc_ClearAIQueue - New Balance an 68 Stellen, auch das ging nicht mit), beim Host stand noch
+    // der Laufweg des Tagesablaufs davor. "leer" = hier wartet nichts vor dem Sprung, dann soll beim Host auch nichts davor warten
     void CoopHostEvNpcTeleportPeek() {
         zCParser* p = zCParser::GetParser();
         if (!HostEvForward() || HostEvInDeathScript() || !p || p != parser)
@@ -4850,11 +5345,31 @@ namespace GOTHIC_ENGINE {
         j["f"] = "telereq";
         j["n"] = NpcToUniqueNameList[npc].ToChar();
         j["wp"] = wp->ToChar();
+        const int warten = HostEvQueue(npc);
+        if (!warten)
+            j["leer"] = 1;
         HostEvSend(j);
-        DialogLog("Host-Ereignis: AI_Teleport(%s, %s) beim Client -> auch beim Host (P200)", NpcToUniqueNameList[npc].ToChar(), wp->ToChar());
+        DialogLog("Host-Ereignis: AI_Teleport(%s, %s) beim Client -> auch beim Host (P200), davor warten hier %d Befehle",
+            NpcToUniqueNameList[npc].ToChar(), wp->ToChar(), warten);
     }
 
     bool CoopDamageOwnHitRunning(oCNpc* npc);   // CoopDamage.cpp, u260 (P312)
+
+    // u302 (NB33, P434, Ereignisprobe New Balance 26.12.2026: PAL_203_LOTHAR nach B_RemoveNpc beim Client tot, beim Host bewusstlos und kurz
+    // darauf im Kampf): B_KillNpc und B_RemoveNpc nehmen dem NPC erst den Schutz (npc.flags = 0, in New Balance dazu aivar[AIV_CANNODEAD]), dann
+    // die Lebenspunkte. Der Schutz ging mit dem Story-Abgleich bis zu 1 s spaeter hinaus als der Tod - beim Host weckte ihn ZS_Dead_Loop der Mod
+    // wieder auf (rund 370 geschuetzte NPCs, 202 Stellen ausserhalb des Weltstarts). Beide Werte gehen jetzt mit der Todesmeldung
+    static int HostEvCannotDieAiv() {
+        static int aiv = -2;
+        if (aiv == -2) {
+            aiv = -1;
+            if (zCPar_Symbol* s = parser->GetSymbol(zSTRING("AIV_CANNODEAD")))
+                s->GetValue(aiv, 0);
+            if (aiv >= COOP_AIV_MAX)
+                aiv = -1;
+        }
+        return aiv;
+    }
 
     static int __cdecl CoopExtNpcChangeAttribute() {
         oCNpc* npc = NULL;
@@ -4888,6 +5403,9 @@ namespace GOTHIC_ENGINE {
                 json j;
                 j["f"] = "killreq";
                 j["n"] = NpcToUniqueNameList[npc].ToChar();
+                j["fl"] = npc->variousFlags;
+                if (HostEvCannotDieAiv() >= 0)
+                    j["cd"] = npc->aiscriptvars[HostEvCannotDieAiv()];
                 HostEvSend(j);
                 DialogLog("Host-Ereignis: ein Skript toetet %s beim Client (Npc_ChangeAttribute) -> auch beim Host (P200)",
                     NpcToUniqueNameList[npc].ToChar());
@@ -4919,13 +5437,16 @@ namespace GOTHIC_ENGINE {
         return ns && ns->type == zPAR_TYPE_INSTANCE && ns->offset ? zDYNAMIC_CAST<oCNpc>((zCObject*)ns->offset) : NULL;
     }
 
+    bool CoopNbFernNpc();   // u303 (NB41): Mods\ModNewBalanceFern.cpp
+
     static int __cdecl CoopExtNpcGetDistToNpc() {
         oCNpc* fuehrer = NULL;
         zCParser* p = zCParser::GetParser();
-        if (p == parser && player && !PlayerNpcs.empty() && CoopModHeroStatesAny()) {
+        const bool regel = CoopNbFernNpc();   // u303 (NB41, P445): "zu weit weg von diesem NPC" gilt fuer den naechsten Helden
+        if (p == parser && player && !PlayerNpcs.empty() && (regel || CoopModHeroStatesAny())) {
             oCNpc* b = HostEvPeekAnyNpc(0), * a = HostEvPeekAnyNpc(1);
             oCNpc* andere = a == player ? b : b == player ? a : NULL;
-            if (andere && andere != player && !PlayerNpcs.count(andere) && CoopModHeroState(andere->state.curState.name.ToChar()))
+            if (andere && andere != player && !PlayerNpcs.count(andere) && (regel || CoopModHeroState(andere->state.curState.name.ToChar())))
                 fuehrer = andere;
         }
         const int r = OrigNpcGetDistToNpc ? OrigNpcGetDistToNpc() : 0;
@@ -4949,8 +5470,9 @@ namespace GOTHIC_ENGINE {
         static std::map<oCNpc*, long long> gemeldet;
         if (wer && (eigen >= 1500 || best >= 1500) && CurrentMs > gemeldet[fuehrer] + 60000) {
             gemeldet[fuehrer] = CurrentMs;
-            DialogLog("Abstand zu %s (%s): %d m zum naechsten Spieler %s statt %d m zum eigenen Helden - er fuehrt die Gruppe (P259)",
-                DialogNpcName(fuehrer).c_str(), fuehrer->state.curState.name.ToChar(), (int)(best / 100.f), wer->GetObjectName().ToChar(), eigen / 100);
+            DialogLog("Abstand zu %s (%s): %d m zum naechsten Spieler %s statt %d m zum eigenen Helden - %s",
+                DialogNpcName(fuehrer).c_str(), fuehrer->state.curState.name.ToChar(), (int)(best / 100.f), wer->GetObjectName().ToChar(), eigen / 100,
+                regel ? "zu weit weg ist erst, wer als Letzter geht (P445)" : "er fuehrt die Gruppe (P259)");
         }
         return r;
     }
@@ -5007,10 +5529,87 @@ namespace GOTHIC_ENGINE {
     // ("spawnrangereq"); der Host spawnt um dieselbe Figur bzw. denselben NPC und meldet die neuen NPCs wie jeden Spawn - der Client
     // uebernimmt seine eigenen (naechster gleicher Instanz, P212). Aus Todesskripten fragt der Client nicht und legt nichts an (der Host
     // spawnt mit seinem eigenen ZS_Dead). Gleiches von beiden Seiten binnen 3 s fuehrt der Host einmal aus (P202). Allgemein.
+    // u299 (NB14): Beschworene Wesen - New Balance rechnet die Staerke eines Wesens aus den Werten des Helden auf dem jeweiligen
+    // PC, zaehlt seine eigenen Wesen und entfernt sie oft nur auf dem PC des Beschwuerers. Ein Wesen erkennt man an
+    // aiscriptvars[91] == 13771 (andere Spiele haben weniger Skriptwerte, darum COOP_AIV_MAX).
+    void CoopNbSummonFremd(bool an);   // Mods\ModNewBalance.cpp
+    static std::set<oCNpc*> SummonOwn;      // Client: Wesen des eigenen Helden
+    static std::set<oCNpc*> SummonForeign;  // Client: vom Host angelegte Wesen
+
+    static bool SummonWesen(oCNpc* npc) {
+        const int i = COOP_AIV_MAX > 91 ? 91 : 0;
+        return npc && COOP_AIV_MAX > 91 && CoopNbActive() && npc->aiscriptvars[i] == 13771;
+    }
+
+    bool CoopSummonForeign(oCNpc* npc) {
+        return SummonWesen(npc) && SummonForeign.count(npc) > 0;
+    }
+
+    // u299 (NB14): Staerke des Wesens - die Werte des Helden auf diesem PC (Attribute, Schutz, Schaden, Trefferchance, Stufe)
+    static json SummonWerte(oCNpc* npc) {
+        json w;
+        if (!npc)
+            return w;
+        json attribute = json::array(), protection = json::array(), damage = json::array();
+        for (int i = 0; i < NPC_ATR_MAX; i++)
+            attribute.push_back(npc->GetAttribute(i));
+        for (int i = 0; i < oEDamageIndex_MAX; i++)
+            protection.push_back(npc->protection[i]);
+        for (int i = 0; i < oEDamageIndex_MAX; i++)
+            damage.push_back(npc->damage[i]);
+        w["a"] = attribute;   // attribute
+        w["p"] = protection;  // protection
+        w["d"] = damage;      // damage
+#if ENGINE >= Engine_G2
+        json h = json::array();
+        for (int i = 0; i < NPC_HITCHANCE_MAX; i++)
+            h.push_back(npc->hitChance[i]);
+        w["h"] = h;
+#endif
+        w["l"] = npc->level;
+        return w;
+    }
+
+    // u299 (NB14): dieselben Werte in das Wesen schreiben - jede Liste nur, wenn sie da, eine Liste und richtig lang ist, jeder
+    // Eintrag nur, wenn er eine ganze Zahl ist
+    static void SummonWerteSetzen(oCNpc* npc, const json& w) {
+        if (!npc || !w.is_object())
+            return;
+        auto liste = [&w](const char* f) -> const json* {
+            if (!w.contains(f) || !w[f].is_array())
+                return NULL;
+            return &w[f];
+        };
+        if (const json* attribute = liste("a"))
+            if (attribute->size() == (size_t)NPC_ATR_MAX)
+                for (size_t i = 0; i < attribute->size(); i++)
+                    if ((*attribute)[i].is_number_integer())
+                        npc->SetAttribute((int)i, (*attribute)[i].get<int>());
+        if (const json* protection = liste("p"))
+            if (protection->size() == (size_t)oEDamageIndex_MAX)
+                for (size_t i = 0; i < protection->size(); i++)
+                    if ((*protection)[i].is_number_integer())
+                        npc->protection[i] = (*protection)[i].get<int>();
+        if (const json* damage = liste("d"))
+            if (damage->size() == (size_t)oEDamageIndex_MAX)
+                for (size_t i = 0; i < damage->size(); i++)
+                    if ((*damage)[i].is_number_integer())
+                        npc->damage[i] = (*damage)[i].get<int>();
+#if ENGINE >= Engine_G2
+        if (const json* h = liste("h"))
+            if (h->size() == (size_t)NPC_HITCHANCE_MAX)
+                for (size_t i = 0; i < h->size(); i++)
+                    if ((*h)[i].is_number_integer())
+                        npc->hitChance[i] = (*h)[i].get<int>();
+#endif
+        if (w.contains("l") && w["l"].is_number_integer())
+            npc->level = w["l"].get<int>();
+    }
+
     static CoopParserExternal2 OrigWldSpawnNpcRange = NULL;
     bool CoopCallNpcExternal(const char* ext, oCNpc* npc, zSTRING* s, const int* ints, int nInts);   // weiter unten
 
-    static void HostEvRunSpawnRange(const std::string& inst, const std::string& ref, int count, float life) {
+    static void HostEvRunSpawnRange(const std::string& inst, const std::string& ref, int count, float life, const json& e) {
         const int idx = parser ? parser->GetIndex(zSTRING(inst.c_str())) : -1;
         oCNpc* at = NULL;
         if (!ref.empty() && ogame && ogame->GetGameWorld()) {
@@ -5025,19 +5624,49 @@ namespace GOTHIC_ENGINE {
             DialogLog("Host-Ereignis: Wld_SpawnNpcRange(%s, %s, %d) des Clients nicht moeglich (P215)", ref.c_str(), inst.c_str(), count);
             return;
         }
-        const int ints[3] = { idx, count, *(const int*)&life };
+        int ints[3] = { idx, count, *(const int*)&life };   // u299 (NB14): ints[1] ist je Durchgang die Zahl (1)
         std::set<oCNpc*> before;
         for (auto* l = CoopWorldNpcListFirst(ogame->GetGameWorld()); l; l = l->next)
             before.insert(l->data);
+        // u299 (NB14): Die Sperre der Mod gilt fuer genau ein Wesen - mit New Balance zaehlt ints[1] je Durchgang und legt so oft
+        // genau ein Wesen an, sonst einmal alle zusammen. Hat die Anfrage eine Lage ("p"), entsteht das Wesen dort.
+        bool ok = false;
+        const bool einzeln = CoopNbActive();   // u299 (NB14): nur mit New Balance je Durchgang ein Wesen
+        const int runden = einzeln ? count : 1;
+        ints[1] = einzeln ? 1 : count;
+        const bool mitLage = e.contains("p") && e["p"].is_array() && e["p"].size() == 3 && e["p"][0].is_number() && e["p"][1].is_number() && e["p"][2].is_number() && ogame->spawnman;
         HostEvApplying++;
-        const bool ok = CoopCallNpcExternal("WLD_SPAWNNPCRANGE", at, NULL, ints, 3);
+        for (int i = 0; i < runden; i++) {
+            CoopNbSummonFremd(true);
+            bool einmal = false;
+            if (mitLage) {
+                const zVEC3 pos(e["p"][0].get<float>(), e["p"][1].get<float>(), e["p"][2].get<float>());
+                oCNpc* neu = ogame->spawnman->SummonNpc(idx, pos, life);
+                if (neu) {
+                    if (zCModel* m = neu->GetModel())
+                        m->StartAni(zSTRING("T_SPAWN"), 0);
+                    einmal = true;
+                }
+            }
+            else
+                einmal = CoopCallNpcExternal("WLD_SPAWNNPCRANGE", at, NULL, ints, 3);
+            CoopNbSummonFremd(false);
+            if (einmal)
+                ok = true;
+        }
         HostEvApplying--;
         // u199 (P217): Beschwoerungen des Clients (AIV_PARTYMEMBER aus der Instanz) folgen seiner Figur
         const int aiv = PartyAiv();
         if (ok && aiv >= 0 && IsCoopPlayer(ref))
-            for (auto* l = CoopWorldNpcListFirst(ogame->GetGameWorld()); l; l = l->next)
-                if (l->data && !before.count(l->data) && l->data->aiscriptvars[aiv])
+            for (auto* l = CoopWorldNpcListFirst(ogame->GetGameWorld()); l; l = l->next) {
+                if (!l->data || before.count(l->data))
+                    continue;
+                // u299 (NB14): die Staerke des Wesens kommt von dessen PC
+                if (e.contains("w") && SummonWesen(l->data))
+                    SummonWerteSetzen(l->data, e["w"]);
+                if (l->data->aiscriptvars[aiv])
                     PartyNote(l->data, ref, "Beschwoerung des Clients");
+            }
         DialogLog("Host-Ereignis: Wld_SpawnNpcRange(%s, %s, %d) des Clients %s (P215)", ref.c_str(), inst.c_str(), count, ok ? "ausgefuehrt" : "nicht moeglich");
     }
 
@@ -5092,17 +5721,26 @@ namespace GOTHIC_ENGINE {
         if (ogame && ogame->GetGameWorld())
             for (auto* l = CoopWorldNpcListFirst(ogame->GetGameWorld()); l; l = l->next)
                 before.insert(l->data);
-        pushBack();
-        HostEvApplying++;
-        const int r = OrigWldSpawnNpcRange ? OrigWldSpawnNpcRange() : 0;
-        HostEvApplying--;
+        int r = 0;
+        if (!HostEvInHostRoutine()) {   // u303 (NB40, P444)
+            pushBack();
+            HostEvApplying++;
+            r = OrigWldSpawnNpcRange ? OrigWldSpawnNpcRange() : 0;
+            HostEvApplying--;
+        }
         int made = 0;
+        oCNpc* wesen = NULL;   // u299 (NB14): ein beschworenes Wesen aus diesem Aufruf
         if (ogame && ogame->GetGameWorld()) {
             HostEvPendingExpire(HostEvPendingNpc);
             for (auto* l = CoopWorldNpcListFirst(ogame->GetGameWorld()); l; l = l->next)
                 if (l->data && !before.count(l->data) && l->data->GetInstance() == inst) {
                     HostEvPendingNpc.push_back({ instName, std::string(), (void*)l->data, GetCurrentMs() });
                     made++;
+                    if (SummonWesen(l->data)) {   // u299 (NB14): Wesen des eigenen Helden - Staerke mitsenden
+                        SummonOwn.insert(l->data);
+                        SummonForeign.erase(l->data);
+                        wesen = l->data;
+                    }
                 }
         }
         json j;
@@ -5111,10 +5749,43 @@ namespace GOTHIC_ENGINE {
         j["ref"] = refName;
         j["n"] = count;
         j["life"] = life;
+        if (wesen)   // u299 (NB14)
+            j["w"] = SummonWerte(wesen);
         HostEvSend(j);
         DialogLog("Host-Ereignis: Wld_SpawnNpcRange(%s, %s, %d) -> Anfrage an den Host, hier %d gleich angelegt (P215)", refName.c_str(),
             instName.c_str(), count, made);
         return r;
+    }
+
+    // u299 (NB14): ein Wesen, das die Mod ausserhalb des Skript-Externs angelegt hat (oCSpawnManager::SummonNpc, Haken in
+    // Mods\ModNewBalance.cpp) - wie Wld_SpawnNpcRange: hier selbst anlegen, merken und den Host mit Staerke und Lage anfragen
+    void CoopSummonMelden(oCNpc* npc, int instNr, const zVEC3& pos, float life) {
+        if (!SummonWesen(npc) || !ClientThread || ServerThread)
+            return;
+        if (std::string(npc->GetInstanceName().ToChar()).find("_TRF") != std::string::npos)
+            return;   // u301 (NB26): das Tier einer Verwandlung ist der Held selbst (CoopGestalt.cpp)
+        SummonOwn.insert(npc);
+        SummonForeign.erase(npc);
+        if (!HostEvForward())
+            return;
+        zCPar_Symbol* is = parser ? parser->GetSymbol(instNr) : NULL;
+        if (!is)
+            return;
+        const std::string instName = is->name.ToChar();
+        const std::string refName = DialogMe();
+        HostEvPendingExpire(HostEvPendingNpc);
+        HostEvPendingNpc.push_back({ instName, std::string(), (void*)npc, GetCurrentMs() });
+        json j;
+        j["f"] = "spawnrangereq";
+        j["inst"] = instName;
+        j["ref"] = refName;
+        j["n"] = 1;
+        j["life"] = life;
+        j["p"] = json::array({ pos[0], pos[1], pos[2] });
+        j["w"] = SummonWerte(npc);
+        HostEvSend(j);
+        DialogLog("Host-Ereignis: Wld_SpawnNpcRange(%s, %s, 1) der Mod -> Anfrage an den Host, hier %d gleich angelegt (u299 NB14)",
+            refName.c_str(), instName.c_str(), 1);
     }
 
     // u195 (P200): ein External mit einem NPC als erstem Parameter so aufrufen, wie ein Skript es tut (Instanz ueber OTHER, danach
@@ -5138,14 +5809,20 @@ namespace GOTHIC_ENGINE {
         return true;
     }
 
-    static void HostEvRunTeleport(const std::string& n, const std::string& wpName) {
+    static void HostEvRunTeleport(const std::string& n, const std::string& wpName, bool leer) {
         auto it = UniqueNameToNpcList.find(string(n.c_str()));
         oCNpc* npc = it != UniqueNameToNpcList.end() ? it->second : NULL;
         zSTRING wp(wpName.c_str());
+        // u304 (P460): wie Npc_ClearAIQueue - aber nicht mitten in einem Gespraech oder einer Szene des Hosts mit diesem NPC
+        const int davor = HostEvQueue(npc);
+        const bool weg = leer && davor > 0 && npc != player && !CoopDialogNpcBusy(npc) && !CoopNpcInDialogWithPlayer(npc) && !DialogSkriptSzene(npc);
+        if (weg)
+            npc->ClearEM();
         HostEvApplying++;
         const bool ok = npc && npc != player && CoopCallNpcExternal("AI_TELEPORT", npc, &wp, NULL, 0);
         HostEvApplying--;
-        DialogLog("Host-Ereignis: AI_Teleport(%s, %s) des Clients %s (P200)", n.c_str(), wpName.c_str(), ok ? "ausgefuehrt" : "nicht moeglich (NPC unbekannt)");
+        DialogLog("Host-Ereignis: AI_Teleport(%s, %s) des Clients %s (P200), davor warteten %d Befehle%s", n.c_str(), wpName.c_str(),
+            ok ? "ausgefuehrt" : "nicht moeglich (NPC unbekannt)", davor, weg ? " - geleert (P460)" : "");
     }
 
     // u204 (P235, Durchsicht der Analyse-Vorschlaege zu Archolos: TELEPORTNPCTOWP 2728-mal in 824 Funktionen, AI_TELEPORTALWAYS 96-mal in 54):
@@ -5301,19 +5978,7 @@ namespace GOTHIC_ENGINE {
         if ((npc->GetPositionWorld() - p).LengthApprox() < 100.f)
             return;
         HostEvApplying++;
-        const bool inMove = npc->isInMovementMode != 0;
-        if (inMove) {
-#if ENGINE >= Engine_G2
-            npc->EndMovement(false);
-#else
-            npc->EndMovement();
-#endif
-        }
-        npc->SetCollDet(FALSE);
-        npc->SetPositionWorld(p);
-        npc->SetCollDet(TRUE);
-        if (inMove)
-            npc->BeginMovement();
+        CoopNpcVersetzen(npc, p);   // RemoteNpc.cpp
         HostEvApplying--;
         CoopTestTelePosApplied++;
         static int logged = 0;
@@ -5349,13 +6014,18 @@ namespace GOTHIC_ENGINE {
         return true;
     }
 
-    static void HostEvRunKill(const std::string& n) {
+    static void HostEvRunKill(const json& e) {
+        const std::string n = e.value("n", std::string());
         auto it = UniqueNameToNpcList.find(string(n.c_str()));
         oCNpc* npc = it != UniqueNameToNpcList.end() ? it->second : NULL;
         if (!npc || npc == player || IsCoopPlayer(npc->GetObjectName())) {
             DialogLog("Host-Ereignis: Skript-Tod von %s beim Client - NPC hier unbekannt (P200)", n.c_str());
             return;
         }
+        if (e.contains("fl") && e["fl"].is_number_integer())   // u302 (P434): der Schutz, wie ihn das Skript beim Client hinterliess
+            npc->variousFlags = e["fl"].get<int>();
+        if (HostEvCannotDieAiv() >= 0 && e.contains("cd") && e["cd"].is_number_integer())
+            npc->aiscriptvars[HostEvCannotDieAiv()] = e["cd"].get<int>();
         if (npc->IsDead())
             return;
         CoopKillNoXp(npc, NULL, "Skript beim Client (P200)");
@@ -5369,7 +6039,8 @@ namespace GOTHIC_ENGINE {
 
     static int DlgInvExt(CoopParserExternal2 orig, int n) {
         zCParser* p = zCParser::GetParser();
-        if (!DlgInvDepth || !orig || p != parser)
+        // u302 (NB37): Stirbt eine Person im Skript, fuellt ihr Todesskript das Inventar - das laeuft auch beim Partner, zaehlt also nicht mit
+        if ((!DlgInvDepth && !NpcInvMit) || !orig || p != parser || HostEvInDeathScript())
             return orig ? orig() : 0;
         const int* st = p->datastack.stack;
         const int sp = p->datastack.sptr;
@@ -5387,7 +6058,7 @@ namespace GOTHIC_ENGINE {
         const int r = orig();
         const int d = npc->inventory2.GetAmount(inst) - before;
         if (d) {
-            DlgInvChanges[std::make_pair(DialogNpcName(npc), std::string(is->name.ToChar()))] += d;
+            (DlgInvDepth ? DlgInvChanges : NpcInvAussen)[std::make_pair(DialogNpcName(npc), std::string(is->name.ToChar()))] += d;
             if (npc == DlgTradeNpc)   // u201 (P225): schickt P170 - nicht noch einmal als Handel
                 DlgTradeScript[std::string(is->name.ToChar())] += d;
         }
@@ -5398,6 +6069,75 @@ namespace GOTHIC_ENGINE {
     static int __cdecl CoopExtCreateInvItems() { return DlgInvExt(OrigCreateInvItems, 2); }
     static int __cdecl CoopExtRemoveInvItem() { return DlgInvExt(OrigRemoveInvItem, 1); }
     static int __cdecl CoopExtRemoveInvItems() { return DlgInvExt(OrigRemoveInvItems, 2); }
+
+    // u302 (NB31, P430): EquipItem(npc, Instanz) im eigenen Dialogskript. Die Engine legt dabei immer einen neuen Gegenstand an (G2A 0x006E8460:
+    // CreateItem, PutInInv, Equip). Beim Partner tut das derselbe Befehl, darum zaehlt er nicht in DlgInvChanges - im Lauf vom 25.12. hatten
+    // Elvrich, Raffa und Brian dort sonst eine Waffe zu viel
+    static CoopParserExternal2 OrigEquipItem = NULL, OrigWldRemoveItem = NULL;
+
+    static int __cdecl CoopExtEquipItem() {
+        zCParser* p = zCParser::GetParser();
+        oCNpc* npc = NULL;
+        std::string inst;
+        const int spMax = p ? (int)(sizeof(p->datastack.stack) / sizeof(p->datastack.stack[0])) : 0;
+        if (DlgInvDepth && p && p == parser && p->datastack.sptr >= 3 && p->datastack.sptr <= spMax) {
+            const int tok = p->datastack.stack[p->datastack.sptr - 1], v = p->datastack.stack[p->datastack.sptr - 2];
+            const int i = tok == 0x40 ? v : (tok == 0x41 && v) ? *(const int*)v : -1;
+            zCPar_Symbol* is = i > 0 ? p->GetSymbol(i) : NULL;
+            npc = is ? HostEvPeekNpc(2) : NULL;
+            if (npc)
+                inst = is->name.ToChar();
+        }
+        const int idx = npc ? parser->GetIndex(zSTRING(inst.c_str())) : -1;
+        const int before = npc ? npc->inventory2.GetAmount(idx) : 0;
+        const int r = OrigEquipItem ? OrigEquipItem() : 0;
+        if (npc) {
+            DlgEquips.push_back(std::make_pair(DialogNpcName(npc), inst));
+            if (npc == DlgTradeNpc)   // sonst haelt DlgTradeEnd ihn fuer einen Handel und schickt ihn noch einmal
+                DlgTradeScript[inst] += npc->inventory2.GetAmount(idx) - before;
+        }
+        return r;
+    }
+
+    static bool DlgEquipApply(oCNpc* npc, const std::string& inst) {
+        const int idx = parser ? parser->GetIndex(zSTRING(inst.c_str())) : -1, self = parser ? parser->GetIndex(zSTRING("SELF")) : -1;
+        zCPar_Symbol* s = self >= 0 ? parser->GetSymbol(self) : NULL;
+        if (!npc || npc->IsDead() || idx < 0 || !s || !OrigEquipItem || zCParser::GetParser() != parser)
+            return false;
+        void* alt = (void*)s->offset;
+        WorldSyncApplying++;
+        parser->SetInstance(zSTRING("SELF"), npc);
+        parser->datastack.Push(self);
+        DialogPushInt(idx);
+        OrigEquipItem();
+        parser->SetInstance(zSTRING("SELF"), alt);
+        WorldSyncApplying--;
+        return true;
+    }
+
+    // u302 (NB31, P431): Wld_RemoveItem(Instanz) im eigenen Dialogskript. Die Engine nimmt den Gegenstand, auf den das Instanz-Symbol gerade zeigt -
+    // gemeldet wird er nur, wenn er wirklich in dieser Welt liegt (der Zeiger kann auch auf einen im Inventar oder ins Leere zeigen)
+    static int __cdecl CoopExtWldRemoveItem() {
+        zCParser* p = zCParser::GetParser();
+        DlgItemWeg weg;
+        bool da = false;
+        const int spMax = p ? (int)(sizeof(p->datastack.stack) / sizeof(p->datastack.stack[0])) : 0;
+        if (DlgInvDepth && p && p == parser && p->datastack.sptr >= 1 && p->datastack.sptr <= spMax && ogame && ogame->GetGameWorld()) {
+            const int idx = p->datastack.stack[p->datastack.sptr - 1];
+            zCPar_Symbol* s = idx > 0 ? p->GetSymbol(idx) : NULL;
+            const oCItem* x = s && s->type == zPAR_TYPE_INSTANCE ? (const oCItem*)s->offset : NULL;
+            for (auto* l = ogame->GetGameWorld()->voblist_items; l && x && !da; l = l->next)
+                if (l->data == x) {
+                    da = true;
+                    weg.inst = l->data->GetInstanceName().ToChar();
+                    weg.pos = l->data->GetPositionWorld();
+                }
+        }
+        const int r = OrigWldRemoveItem ? OrigWldRemoveItem() : 0;
+        if (da)
+            DlgItemsWeg.push_back(weg);
+        return r;
+    }
 
     // v92 (Test v91: "Kapitel 1 wird nicht angezeigt" beim Client): Kapitel-Bildschirme kommen aus Skripten - B_Kapitelwechsel ruft
     // IntroduceChapter(titel, untertitel, bild, ton, ms); Kapitel 1 z. B. aus Diegos Begruessung (INFO_DIEGO_GAMESTART_INFO), die nur
@@ -5443,6 +6183,11 @@ namespace GOTHIC_ENGINE {
             p->GetParameter(blend);
         }
         p->GetParameter(name);
+        if (!exitSession && VideoLiefGerade(name, 1)) {
+            DialogLog("Video %s - lief hier gerade fuer den Partner, nicht noch einmal (P426)", name.ToChar());
+            p->SetReturn(1);
+            return 0;
+        }
         DialogPushString(&name);   // wieder hinlegen, das Original holt sie selbst
         if (ex) {
             DialogPushInt(blend);
@@ -5457,6 +6202,7 @@ namespace GOTHIC_ENGINE {
         CoopStoryVideoBegin(no);
         const int r = orig ? orig() : 0;
         CoopStoryVideoEnd();
+        VideoZuEnde(name, 0);
         return r;
     }
 
@@ -5509,9 +6255,12 @@ namespace GOTHIC_ENGINE {
 
 #if ENGINE >= Engine_G2
     static CoopVideoExternal OrigExitSession = NULL;
+    bool CoopNbStrafeLaeuft();   // u299 (NB17): Mods\ModNewBalanceStrafe.cpp
 
     static int __cdecl CoopExtExitSession() {
-        if (zCParser::GetParser() == parser && DialogSyncAktiv() && CoopRuleQuests()) {
+        if (CoopNbStrafeLaeuft())   // u299 (NB17): im ersten Lauf endete deshalb auch die Sitzung des Hosts
+            DialogLog("Spielende durch die Strafe der Mod (Welt noch gesperrt) - nur hier, nicht beim Partner");
+        else if (zCParser::GetParser() == parser && DialogSyncAktiv() && CoopRuleQuests()) {
             DialogSendExitSession(1);
             DialogLog("Spielende: Sitzung endet - auch beim Partner");
         }
@@ -5715,6 +6464,8 @@ namespace GOTHIC_ENGINE {
         DialogLog("Host-Ereignis: External %s umgeleitet (Original %p)", name, orig);
     }
 
+    void CoopForwardInstall();   // u299 (NB10): Mods\CoopModForward.cpp
+
     static void HostEvInstall() {
         if (HostEvInstalled || !parser)
             return;
@@ -5731,6 +6482,10 @@ namespace GOTHIC_ENGINE {
         HostEvInstallOne("CREATEINVITEMS", OrigCreateInvItems, &CoopExtCreateInvItems);
         HostEvInstallOne("NPC_REMOVEINVITEM", OrigRemoveInvItem, &CoopExtRemoveInvItem);
         HostEvInstallOne("NPC_REMOVEINVITEMS", OrigRemoveInvItems, &CoopExtRemoveInvItems);
+#if ENGINE == Engine_G2A
+        HostEvInstallOne("EQUIPITEM", OrigEquipItem, &CoopExtEquipItem);               // u302 (NB31, P430)
+        HostEvInstallOne("WLD_REMOVEITEM", OrigWldRemoveItem, &CoopExtWldRemoveItem);   // u302 (NB31, P431)
+#endif
         HostEvInstallOne("NPC_CHANGEATTRIBUTE", OrigNpcChangeAttribute, &CoopExtNpcChangeAttribute);   // u195 (P200)
         HostEvInstallOne("WLD_REMOVENPC", OrigWldRemoveNpc, &CoopExtWldRemoveNpc);
         HostEvInstallOne("WLD_SPAWNNPCRANGE", OrigWldSpawnNpcRange, &CoopExtWldSpawnNpcRange);   // u199 (P215)
@@ -5739,6 +6494,7 @@ namespace GOTHIC_ENGINE {
 #if ENGINE >= Engine_G2
         HostEvInstallOne("EXITSESSION", OrigExitSession, &CoopExtExitSession);          // u147 (P149)
 #endif
+        CoopForwardInstall();   // u299 (NB10): Weltfunktionen der Mod weiterleiten
     }
 
     // Host: ein Original-External mit Parametern ausfuehren (Anfrage eines Clients)
@@ -5783,6 +6539,7 @@ namespace GOTHIC_ENGINE {
     }
 
     bool CoopSpawnListPos(oCNpc* npc, zVEC3& pos);                          // v108: CoopFarSync.cpp
+    void CoopSpawnListAll(std::map<oCNpc*, zVEC3>& lage);                   // u306 (P464): CoopFarSync.cpp
     bool CoopSpawnListMove(oCNpc* npc, const zVEC3& pos, const char* why);
 
     static void SpawnSend(const std::string& n, oCNpc* npc, const std::string& inst, bool repeat) {
@@ -5799,6 +6556,8 @@ namespace GOTHIC_ENGINE {
         j["z"] = pos[2];
         if (repeat)
             j["r"] = 1;
+        if (repeat && SummonWesen(npc))   // u299 (NB14): die Mod loescht beim Laden eines Clients alle Wesen - neu anlegen lassen
+            j["neu"] = 1;
         HostEvSend(j);
     }
 
@@ -5825,7 +6584,9 @@ namespace GOTHIC_ENGINE {
             return;
         SpawnNextMs = CurrentMs + 1000;
         if (!SpawnBaselineDone) {
-            if (NpcToUniqueNameList.empty())
+            // u302 (NB36, P438): bis u301 hier "noch kein NPC benannt". Steht in einer Welt beim Laden keiner, galten die ersten spaeter
+            // eingesetzten als Grundstand und wurden nie gemeldet - dem Client fehlten die zwei Steinwaechter der Hauptpyramide.
+            if (!NamenErstlaufFertig)
                 return;
             for (auto& p : NpcToUniqueNameList)
                 SpawnKnown.insert(p.second.ToChar());
@@ -5868,6 +6629,64 @@ namespace GOTHIC_ENGINE {
                 ++it;
             }
         }
+    }
+
+    // u302 (NB36, P437): je Bild - eben eingesetzte NPCs vergleichen und das Geaenderte schicken (siehe NpcNeuMerken)
+    static void NpcNeuPulse() {
+        if (NpcNeu.empty())
+            return;
+        if (!ogame || !ogame->GetGameWorld() || !parser || PlayerNpcs.empty() || !CoopRuleQuests()) {
+            NpcNeu.clear();
+            return;
+        }
+        std::set<oCNpc*> da;
+        for (auto* l = CoopWorldNpcListFirst(ogame->GetGameWorld()); l; l = l->next)
+            da.insert(l->data);
+        json p = json::array();
+        std::string text;
+        for (auto it = NpcNeu.begin(); it != NpcNeu.end();) {
+            oCNpc* npc = da.count(it->npc) && it->npc->GetInstance() == it->inst ? it->npc : NULL;
+            if (!npc || npc->IsDead() || GetCurrentMs() > it->ms + HOST_EV_PENDING_MS) {
+                it = NpcNeu.erase(it);
+                continue;
+            }
+            if (!it->fertig && !TriaPartner(npc)) {
+                NpcNeuVergleich(*it);
+                if (it->jn.empty()) {
+                    it = NpcNeu.erase(it);
+                    continue;
+                }
+            }
+            bool wartet = !it->fertig;
+            for (const CoopPendingInsert& x : HostEvPendingNpc)   // Client: der Host hat ihn noch nicht unter seinem Namen gemeldet
+                wartet = wartet || x.vob == (void*)npc;
+            const std::string n = wartet ? std::string() : DialogNpcName(npc);
+            if (n.empty() || (ServerThread && !SpawnKnown.count(n))) {
+                ++it;
+                continue;
+            }
+            json jn = it->jn;
+            if (DlgGuildNpcHas(n)) {   // u152 (P156): Haltung je Held
+                jn.erase("at");
+                jn.erase("tt");
+            }
+            if (StoryReady)
+                StoryBaseNpc[n] = it->nach;   // was danach kommt, schickt der Story-Takt
+            it = NpcNeu.erase(it);
+            if (jn.empty())
+                continue;
+            if (text.size() < 700)
+                text += (text.empty() ? "" : ", ") + n + " " + jn.dump().substr(0, 240);
+            jn["n"] = n;
+            p.push_back(jn);
+        }
+        if (p.empty())
+            return;
+        DialogLog("%u eben eingesetzte NPCs mit geaendertem Zustand -> Partner: %s (P437)", (unsigned)p.size(), text.c_str());
+        json j;
+        j["q"] = 1;
+        j["p"] = p;
+        DialogSend(j, SYNC_DIALOG_STATE);
     }
 
     // Client: NPC des Hosts anlegen oder einen vorhandenen passenden umbenennen
@@ -5913,6 +6732,9 @@ namespace GOTHIC_ENGINE {
         // gesperrt"), die Pruefrunde fand "NPCs um mich" ungleich. Jetzt: Gibt es genau einen gemerkten eigenen NPC dieser Instanz, ist er es
         // auch weiter weg - der Host meldet ja genau den, den der Client angefragt hat. Bei mehreren (Schleifen mit gewuerfelten Wegpunkten)
         // bleibt es beim naechsten bis 30 m. Allgemein.
+        // u302 (NB37, P439, Nachtest 26.12. in der Gruft der Innubis): Ein weit entfernter NPC steht nur in der Spawn-Liste, seine eigene Lage ist
+        // 0/0/0. Von vier Skelettmagiern, zwei Zombies und zwei Skeletten fand darum keiner sein Gegenstueck, der Mitspieler hatte alle doppelt.
+        // Verglichen wird jetzt die Lage aus der Spawn-Liste, wie sie auch der Host meldet (SpawnSend). Allgemein
         auto bestIt = HostEvPendingNpc.end();
         float pendD = 1e9f;
         int gleiche = 0;
@@ -5921,7 +6743,10 @@ namespace GOTHIC_ENGINE {
             if (!cand)
                 continue;
             gleiche++;
-            const float d = (cand->GetPositionWorld() - pos).Length();
+            zVEC3 lage = cand->GetPositionWorld();
+            if (cand->vobLeafList.GetNum() == 0)   // u302 (NB37, P439)
+                CoopSpawnListPos(cand, lage);
+            const float d = (lage - pos).Length();
             if (d < pendD) {
                 pendD = d;
                 bestIt = it;
@@ -5961,9 +6786,12 @@ namespace GOTHIC_ENGINE {
             auto nm = NpcToUniqueNameList.find(npc);
             if (nm != NpcToUniqueNameList.end() && (SpawnFromHost.count(nm->second.ToChar()) || CoopHostActiveNames.count(nm->second.ToChar())))
                 continue;
-            const zVEC3 d = npc->GetPositionWorld() - pos;
-            if (d.Length() < bestD) {
-                bestD = d.Length();
+            zVEC3 lage = npc->GetPositionWorld();
+            if (npc->vobLeafList.GetNum() == 0)   // u306 (P464): wie P439 - weit weg gilt die Lage aus der Spawn-Liste
+                CoopSpawnListPos(npc, lage);
+            const float d = (lage - pos).Length();
+            if (d < bestD) {
+                bestD = d;
                 best = npc;
             }
         }
@@ -5978,7 +6806,7 @@ namespace GOTHIC_ENGINE {
             DialogLog("Host-Ereignis: NPC %s heisst hier jetzt %s (wie beim Host)", oldName.empty() ? "?" : oldName.c_str(), n.c_str());
             return;
         }
-        if (e.contains("r"))
+        if (e.contains("r") && !e.contains("neu"))   // u299 (NB14): "neu" - die Mod hat das Wesen hier geloescht, neu anlegen
             return;   // Wiederholung: nur umbenennen, nicht nachtraeglich erzeugen (z. B. hier gestorben/entfernt)
         const int idx = parser->GetIndex(zSTRING(inst.c_str()));
         if (idx < 0) {
@@ -6008,6 +6836,10 @@ namespace GOTHIC_ENGINE {
         NpcToUniqueNameList[npc] = string(n.c_str());
         UniqueNameToNpcList[string(n.c_str())] = npc;
         SpawnFromHost.insert(n);
+        if (SummonWesen(npc)) {   // u299 (NB14): Wesen des Partners - die KI rechnet hier nicht
+            SummonForeign.insert(npc);
+            SummonOwn.erase(npc);
+        }
         DialogLog("Host-Ereignis: NPC %s (%s) vom Host angelegt (%s)", n.c_str(), inst.c_str(), how);
     }
 
@@ -6110,6 +6942,12 @@ namespace GOTHIC_ENGINE {
         return own != HostEvScriptTeleMs.end() && own->second + d.back >= d.ms;
     }
 
+    void CoopForwardReceive(const json& e, long long spaet);   // u299 (NB10): Mods\CoopModForward.cpp
+    void CoopNamenAntwort(const json& e, const std::string& by);   // u306 (P464): CoopNamen.cpp
+    void CoopNamenEmpfang(const json& e);
+    void CoopNamenNeuFragen(const char* warum);
+    void CoopNamenPulse();
+
     static void HostEvReceive(json& e, const std::string& by, bool relay);
 
     // Host, je Takt: zurueckgestellte Anfragen - erledigt der eigene Ablauf sie, entfallen sie; nach 30 s ausfuehren
@@ -6150,10 +6988,18 @@ namespace GOTHIC_ENGINE {
     static void HostEvReceive(json& e, const std::string& by, bool relay) {
         const std::string f = e.contains("f") && e["f"].is_string() ? e["f"].get<std::string>() : std::string();
         if (ServerThread && !relay) {   // Anfrage eines Clients
+            if (f == "namenreq") {   // u306 (P464)
+                CoopNamenAntwort(e, by);
+                return;
+            }
             // u195 (P202): Gegenstueck eines eigenen Ereignisses der letzten 3 s (Schleife auf beiden PCs) - nicht noch einmal
             const long long spaet = e.contains("spaet") && e["spaet"].is_number_integer() ? e["spaet"].get<long long>() : 0;   // u229 (P273)
+            // u303 (NB40, P444): Anfrage aus einer Szene - stehen ihre Merker hier schon, lief der Block hier bereits
+            const bool szene = e.contains("mk") && e["mk"].is_array();
+            if (szene && !CoopEinmalAnnehmen(e, by))
+                return;
             // u240 (P287): eigener Ablauf laeuft - Ausloeser und NPCs erst, wenn er es nicht selbst tut
-            if (!HostEvDeferredReplay && HostEvDeferKind(f) && DlgAblaufAktivMs && GetCurrentMs() - DlgAblaufAktivMs < HOST_EV_ABLAUF_MS) {
+            if (!szene && !HostEvDeferredReplay && HostEvDeferKind(f) && DlgAblaufAktivMs && GetCurrentMs() - DlgAblaufAktivMs < HOST_EV_ABLAUF_MS) {
                 HostEvDeferred d{ e, by, HostEvDeferKey(f, e), GetCurrentMs(), (std::max)(HOST_EV_ABLAUF_BACK_MS, (std::min)(spaet, HOST_EV_KEEP_MS)) };   // u241 (P288)
                 if (HostEvDeferDone(d)) {
                     DialogLog("Host-Ereignis: Anfrage %s von %s hat der Host eben selbst ausgefuehrt - nicht noch einmal (P202, P287)", d.key.c_str(),
@@ -6181,7 +7027,7 @@ namespace GOTHIC_ENGINE {
                 return;
             }
             auto twin = [&](const std::string& key) {
-                if (HostEvTwinAllow(key, 1, spaet))
+                if (szene || HostEvTwinAllow(key, 1, spaet))
                     return true;
                 DialogLog("Host-Ereignis: Anfrage %s von %s hat der Host eben selbst ausgefuehrt - nicht noch einmal (P202)", key.c_str(), by.c_str());
                 return false;
@@ -6219,18 +7065,19 @@ namespace GOTHIC_ENGINE {
             }
             else if (f == "spawnrangereq") {   // u199 (P215)
                 const std::string inst = e.value("inst", std::string());
-                if (!twin(HostEvKey("spawnrange", inst)))
+                // u299 (NB14): zwei Helden duerfen dasselbe Wesen gleichzeitig beschwoeren - ohne Staerke nur mit der Paarnung
+                if (!e.contains("w") && !twin(HostEvKey("spawnrange", inst)))
                     return;
-                HostEvRunSpawnRange(inst, e.value("ref", by), e.value("n", 1), e.value("life", 0.f));
+                HostEvRunSpawnRange(inst, e.value("ref", by), e.value("n", 1), e.value("life", 0.f), e);
             }
             else if (f == "telereq")   // u195 (P200)
-                HostEvRunTeleport(e.value("n", std::string()), e.value("wp", std::string()));
+                HostEvRunTeleport(e.value("n", std::string()), e.value("wp", std::string()), e.value("leer", 0) != 0);
             else if (f == "telepos") {   // u204 (P235): bis zu 4 je Sekunde und NPC - eigene Logzeilen, keine Sammelzeile
                 HostEvRunTelePos(e, by);
                 return;
             }
             else if (f == "killreq")
-                HostEvRunKill(e.value("n", std::string()));
+                HostEvRunKill(e);
             else if (f == "removereq") {
                 const std::string inst = e.value("inst", std::string());
                 if (!twin(HostEvKey("remove", inst)))
@@ -6241,12 +7088,16 @@ namespace GOTHIC_ENGINE {
                 j["inst"] = inst;
                 HostEvSend(j);
             }
+            else if (f == "weltreq")   // u299 (NB10): Weltfunktion der Mod
+                CoopForwardReceive(e, spaet);
             DialogLog("Host-Ereignis: Anfrage %s von %s ausgefuehrt", f.c_str(), by.c_str());
             return;
         }
         if (ServerThread)
             return;
-        if (f == "spawn")
+        if (f == "namen")   // u306 (P464)
+            CoopNamenEmpfang(e);
+        else if (f == "spawn")
             SpawnApply(e);
         else if (f == "spawndead")   // u203
             SpawnDeadApply(e);
@@ -6280,6 +7131,8 @@ namespace GOTHIC_ENGINE {
             HostEvRunRemoveNpc(inst);
             DialogLog("Host-Ereignis: Wld_RemoveNpc(%s) vom Host - hier auch (P200)", inst.c_str());
         }
+        else if (f == "welt")   // u299 (NB10): Weltfunktion der Mod
+            CoopForwardReceive(e, 0);
     }
 
     // --- Pakete ------------------------------------------------------------------------------------
@@ -6408,11 +7261,14 @@ namespace GOTHIC_ENGINE {
         TrackHero = CoopDialogLineTrack();
         TrackNpc = CoopDialogLineTrack();
         StoryReady = false;   // neuer Vergleichsstand nach dem Laden (Init-Skripte abwarten)
+        NpcNeu.clear();   // u302 (NB36, P437)
         StoryNextMs = GetCurrentMs() + 3000;
         SpawnKnown.clear();   // v33: neue Bestandsaufnahme nach dem Erstlauf von BuildGlobalNpcList
         SpawnDynamic.clear();
         SpawnFromHost.clear();
         HostEvPendingNpc.clear();    // u199 (P212): nach dem Laden gehoeren sie zu keiner Anfrage mehr
+        SummonOwn.clear();           // u299 (NB14): NPC-Zeiger der alten Welt
+        SummonForeign.clear();
         HostEvPendingItem.clear();
         HostEvTelePosQueue.clear();  // u204 (P235): NPC-Zeiger der alten Welt
         HostEvCollOffPos.clear();
@@ -6426,6 +7282,7 @@ namespace GOTHIC_ENGINE {
         CoopHostActiveNames.clear();
         SpawnBaselineDone = false;
         SpawnNextMs = GetCurrentMs() + 2500;
+        CoopNamenNeuFragen("geladen");   // u306 (P464)
         CoopMissionReset(8000);   // u96: der Bestand kommt aus dem Spielstand (dazu die Uebernahme) - nicht als Aenderung melden
         MiWaiting.clear();        // u149 (P152)
     }
@@ -6563,7 +7420,10 @@ namespace GOTHIC_ENGINE {
         HostEvTelePosPulse();   // u204 (P235)
         HostEvDeferredPulse();   // u240 (P287)
         try {
+            CoopNamenPulse();   // u306 (P464)
             SpawnPulse();
+            SummonPulse();   // u299 (NB14): beschworene Wesen, deren Beschwuerer nicht mehr in dieser Welt ist
+            NpcNeuPulse();   // u302 (NB36, P437)
         }
         catch (std::exception& ex) {
             CoopErrorLog("Host-Ereignis", ex.what(), "Spawn");
@@ -6677,6 +7537,15 @@ namespace GOTHIC_ENGINE {
     CInvoke<int(__thiscall*)(oCNpc*, oCNpc*)> Ivk_oCNpc_AssessTalk_S_Coop(CoopAddr::oCNpc_AssessTalk_S, &oCNpc_AssessTalk_S_Coop,
         COOP_IVK(Dialog));
     int __fastcall oCNpc_AssessTalk_S_Coop(oCNpc* _this, void* vtable, oCNpc* other) {
+        // u299 (NB8): der wartende Mitspieler spricht nichts selbst - er beginnt mit dem Helden des Hosts
+        if (other && other == player && _this && CoopNewGameStartHold()) {
+            if (CurrentMs > DialogBusyMsgMs + 3000) {
+                DialogBusyMsgMs = CurrentMs;
+                ChatLog(CoopTr("Warte noch, bis der Host das Startgespr\xE4" "ch beendet hat.",
+                    "Please wait until the host has finished the opening talk."));
+            }
+            return 0;
+        }
         if (other && other == player && _this && !DialogLocks.empty() && DialogSyncAktiv()) {
             auto f = DialogLocks.find(DialogNpcName(_this));
             if (f != DialogLocks.end() && f->second.owner != DialogMe()) {
@@ -6789,6 +7658,48 @@ namespace GOTHIC_ENGINE {
 
     static void PartyLeaderClear() {
         PartyLeader.clear();
+    }
+
+    // u299 (NB14): beschworene Wesen verschwinden - der Host laesst das Wesen sterben, dessen Begleiter nicht mehr in seiner Welt
+    // ist; der Client tut es, wenn der Host nicht mehr da ist, und meldet eigene tote Wesen dem Host
+    static void SummonPulse() {
+        if (!CoopNbActive() || !ogame)
+            return;
+        oCWorld* world = ogame->GetGameWorld();
+        if (!world)
+            return;
+        static long long lastMs = 0;
+        const long long now = GetCurrentMs();
+        if (now - lastMs < 500)
+            return;
+        lastMs = now;
+        std::vector<oCNpc*> sterben;
+        for (auto* l = CoopWorldNpcListFirst(world); l; l = l->next) {
+            oCNpc* npc = l->data;
+            if (!SummonWesen(npc))
+                continue;
+            if (ServerThread) {
+                auto it = PartyLeader.find(npc);
+                if (!npc->IsDead() && it != PartyLeader.end() && !CoopPlayerInMyWorld(it->second))
+                    sterben.push_back(npc);
+            }
+            else if (ClientThread) {
+                if (!npc->IsDead() && SummonForeign.count(npc) && !CoopPlayerInMyWorld("HOST"))
+                    sterben.push_back(npc);
+                else if (npc->IsDead() && SummonOwn.erase(npc) > 0) {
+                    const std::string name = DialogNpcName(npc);
+                    if (!name.empty() && HostEvForward()) {
+                        json j;
+                        j["f"] = "killreq";
+                        j["n"] = name;
+                        HostEvSend(j);
+                        DialogLog("Host-Ereignis: eigenes beschworenes Wesen %s tot - als killreq an den Host (u299 NB14)", name.c_str());
+                    }
+                }
+            }
+        }
+        for (auto* npc : sterben)
+            CoopKillNoXp(npc, NULL, "Beschwoerer nicht mehr in dieser Welt (NB14)");
     }
 
     struct CoopHeroSwap {   // HERO und PC_HERO zeigen fuer die Dauer auf einen anderen NPC (Instanz-Zeiger im Symbol)
@@ -6926,12 +7837,28 @@ namespace GOTHIC_ENGINE {
         COOP_IVK(Dialog));
     struct HostEvStateScope {   // u203: wessen Zustand gerade laeuft (HostEvInHostRoutine)
         oCNpc* old;
-        explicit HostEvStateScope(oCNpc* npc) : old(HostEvStateNpc) { HostEvStateNpc = npc; }
+        explicit HostEvStateScope(oCNpc* npc) : old(HostEvStateNpc) {
+            HostEvStateNpc = npc;
+            HostEvStateLauf++;   // u303 (NB40)
+        }
         ~HostEvStateScope() { HostEvStateNpc = old; }
+    };
+
+    // u299 (NB17): Todes- bzw. Ohnmachtsskript eines Gegners - "EP allgemein", wenn der EP-Wert eine Variable der Mod ist (CoopDifficulty.cpp)
+    bool CoopDiffOwnXpBegin(oCNpc* npc);
+    void CoopDiffOwnXpEnd();
+    struct CoopDiffOwnXpScope {
+        const bool an;
+        explicit CoopDiffOwnXpScope(oCNpc* npc) : an(CoopDiffOwnXpBegin(npc)) {}
+        ~CoopDiffOwnXpScope() {
+            if (an)
+                CoopDiffOwnXpEnd();
+        }
     };
 
     int __fastcall oCNpc_States_DoAIState_Coop(oCNpc_States* _this, void* vtable) {
         HostEvStateScope stateScope(_this ? _this->npc : NULL);   // u203
+        CoopDiffOwnXpScope xpScope(_this ? _this->npc : NULL);   // u299 (NB17)
         // u275 (P345): zeigt OTHER/VICTIM/ITEM des Zustands auf ein freigegebenes Objekt, den Zustand beenden statt sein Skript damit
         // laufen zu lassen (Othello-Volltest 15.11., Client: B_SMARTTURNTONPC aus ZS_ASSESSMONSTER las freien Speicher)
         if (_this && (_this->parOther || _this->parVictim || _this->parItem)) {
@@ -7061,6 +7988,8 @@ namespace GOTHIC_ENGINE {
     void CoopDialogSyncPeerGone(const std::string&) {}
     void CoopDialogSyncWorldLoaded() {}
     void CoopDialogSyncPulse() {}
+    bool CoopSummonForeign(oCNpc*) { return false; }   // u299 (NB14)
+    void CoopSummonMelden(oCNpc*, int, const zVEC3&, float) {}   // u299 (NB14)
     bool CoopDialogSzeneWartet(std::string*) { return false; }   // u224 (P260)
     bool CoopAblaufLaeuft(long long) { return false; }           // u243 (P290)
     void CoopTimeRequestReceive(json&, const std::string&) {}   // u204 (P232)

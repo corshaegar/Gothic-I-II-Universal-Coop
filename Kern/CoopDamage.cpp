@@ -3,6 +3,10 @@
 
 namespace GOTHIC_ENGINE {
 
+    // u299 (NB12): New Balance - Bruecke zur Mod-DLL (Mods\ModNewBalance.cpp)
+    bool CoopNbActive();
+    void CoopNbReplay(bool an);
+
     // --- Schadensmessung fuer die Uebertragung ------------------------------------------------
     //
     // GT ueberträgt einen Treffer mit dem Schaden "HP vorher - HP beim OnDamage_Sound-Hook". Das
@@ -27,6 +31,11 @@ namespace GOTHIC_ENGINE {
     static unsigned CoopDamageStartNext = 0;
     static std::vector<PlayerHit> CoopPendingHits;
     static unsigned long CoopDamageFrame = 0;
+
+    // u299 (NB12): letzter Lebenspunkt-Abzug, den die Mod selbst zieht (Gift, Feuer, Flaeche, Skripte) - NB_AddDamage meldet ihn
+    static oCNpc* CoopLastCutNpc = NULL;
+    static int CoopLastCutHp = 0;
+    static unsigned long CoopLastCutFrame = 0;
 
     // Aus dem OnDamage_Hit-Hook, an der Stelle, an der GT LastHpBeforeDamage setzt.
     void CoopDamageBegin(const void* desc, oCNpc* npc, int hp) {
@@ -62,6 +71,7 @@ namespace GOTHIC_ENGINE {
     // Statt ReadyToSyncDamages.enqueue: erst im naechsten Durchlauf endgueltig messen.
     void CoopDamageDefer(PlayerHit hit) {
         hit.frame = CoopDamageFrame;
+        hit.ms = CurrentMs;   // u299 (NB19)
         CoopPendingHits.push_back(hit);
     }
 
@@ -69,7 +79,19 @@ namespace GOTHIC_ENGINE {
     void CoopDamageWorldGone() {
         CoopPendingHits.clear();
         memset(CoopDamageStarts, 0, sizeof(CoopDamageStarts));
+        CoopLastCutNpc = NULL;   // u299 (NB12)
     }
+
+    // u299 (NB12): gemessener Lebenspunkt-Abzug an npc im letzten Bild (oCNpc::ChangeAttribute), -1 wenn keiner
+    int CoopDamageLastCut(oCNpc* npc) {
+#if COOP_BUILD(Damage)
+        if (npc && npc == CoopLastCutNpc && CoopLastCutFrame == CoopDamageFrame)
+            return CoopLastCutHp - npc->GetAttribute(NPC_ATR_HITPOINTS);
+#endif
+        return -1;
+    }
+
+    void CoopLeadOwnHit(oCNpc* npc, int hpBefore, float damage, long long ms);   // u299 (NB19): CoopCombatLead.cpp
 
     static bool CoopDamageNpcAlive(oCNpc* n) {
         return n && (n == player || PlayerNpcs.count(n) > 0 || NpcToUniqueNameList.count(n) > 0);
@@ -137,6 +159,9 @@ namespace GOTHIC_ENGINE {
                 if (h.npc->IsUnconscious())
                     h.isUnconscious = 1;
             }
+
+            if (h.attacker == player && hpNow > 0 && h.damage > 0.f)
+                CoopLeadOwnHit(h.npc, h.hpBefore, h.damage, h.ms);   // u299 (NB19)
 
             const bool coop = h.attacker == player || h.npc == player ||
                 PlayerNpcs.count(h.attacker) > 0 || PlayerNpcs.count(h.npc) > 0;
@@ -213,10 +238,17 @@ namespace GOTHIC_ENGINE {
         CoopScaleFactor = 1.f;
     }
 
+    bool CoopLiegtKeinAbzug();    // u303 (NB42): ReviveFriendLoop.cpp
+    void CoopLiegenNachAbzug();
     void __fastcall oCNpc_ChangeAttribute_Coop(oCNpc* _this, void* vtable, int nr, int value);
     CInvoke<void(__thiscall*)(oCNpc*, int, int)> Ivk_oCNpc_ChangeAttribute_Coop(CoopAddr::oCNpc_ChangeAttribute, &oCNpc_ChangeAttribute_Coop,
         COOP_IVK(Damage));
     void __fastcall oCNpc_ChangeAttribute_Coop(oCNpc* _this, void* vtable, int nr, int value) {
+        // u303 (NB42, P446): Gift, Brand und Flaechenschaden der Mod am eigenen Helden. Den Abzug rechnet immer die Engine (Schutz durch IMMORTAL, Godmode)
+        const bool held = _this && _this == player && nr == NPC_ATR_HITPOINTS && value < 0;
+        if (held && CoopLiegtKeinAbzug())
+            return;
+        const int vorher = held ? _this->GetAttribute(NPC_ATR_HITPOINTS) : 0;
         if (CoopReplayTarget && _this == CoopReplayTarget && nr == NPC_ATR_HITPOINTS && value < 0 && !CoopReplayApplied) {
             CoopReplayApplied = true;
             value = -CoopReplayDamage;
@@ -231,7 +263,15 @@ namespace GOTHIC_ENGINE {
                     _this == player ? "eigenem Helden" : _this->GetObjectName().ToChar(), -value, CoopScaleFactor, v);
             value = -v;
         }
+        // u299 (NB12): letzten Lebenspunkt-Abzug merken - die Mod meldet ihn bei NB_AddDamage (art 4)
+        if (nr == NPC_ATR_HITPOINTS && value < 0 && _this) {
+            CoopLastCutNpc = _this;
+            CoopLastCutHp = _this->GetAttribute(NPC_ATR_HITPOINTS);
+            CoopLastCutFrame = CoopDamageFrame;
+        }
         Ivk_oCNpc_ChangeAttribute_Coop(_this, nr, value);
+        if (vorher > 0 && _this->GetAttribute(NPC_ATR_HITPOINTS) <= 0)
+            CoopLiegenNachAbzug();
     }
 
     // Erster HP-Abzug an target bis CoopReplayEnd = genau damage.
@@ -239,10 +279,17 @@ namespace GOTHIC_ENGINE {
         CoopReplayTarget = target;
         CoopReplayDamage = damage > 0 ? (int)(damage + 0.5f) : 0;
         CoopReplayApplied = false;
+        CoopNbReplay(true);   // u299 (NB12): SNC-Uebung bei der Mod sperren
     }
 
     void CoopReplayEnd() {
         CoopReplayTarget = NULL;
+        CoopNbReplay(false);   // u299 (NB12)
+    }
+
+    // u299 (NB12): laeuft gerade ein Nachspielen eines Treffers des Mitspielers?
+    bool CoopReplayRunning() {
+        return CoopReplayTarget != NULL;
     }
 
     // Treffer am Ziel nachspielen; die HP setzt danach der Aufrufer (Host-Wert bzw. Schaden aus dem Paket).
@@ -270,6 +317,15 @@ namespace GOTHIC_ENGINE {
     void CoopScaleEnd() {}
     void CoopReplayBegin(oCNpc*, float) {}
     void CoopReplayEnd() {}
+    // u299 (NB12): ohne dieses Modul laeuft kein Nachspielen
+    bool CoopReplayRunning() {
+        return false;
+    }
+
+    // u299 (NB12): ohne dieses Modul zieht niemand Lebenspunkte ab, den die Mod melden koennte
+    int CoopDamageLastCut(oCNpc*) {
+        return -1;
+    }
     void CoopReplayHit(oCNpc* target, oCNpc* attacker, float damage, float dmgArg, int damageMode) {
         target->SetAttribute(NPC_ATR_HITPOINTS, 999999);
         target->GetEM(false)->OnDamage(target, attacker, dmgArg, damageMode, target->GetPositionWorld());

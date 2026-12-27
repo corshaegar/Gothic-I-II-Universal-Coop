@@ -85,6 +85,10 @@ namespace GOTHIC_ENGINE {
         SYNC_STUFE,
         // u282 (P363) Liegen statt Sterben (ReviveFriendLoop.cpp): op liegt/steht/esc (ueber sich), auf (Host an einen Client), tot (Host an alle)
         SYNC_LIEGEN,
+        // u299 (NB13) New Balance (Mods\ModNewBalance.cpp): op wirkung - ziel Name des NPCs, art 1 Einfrieren / 2 Betaeuben, ms Dauer
+        SYNC_NB,
+        // u299 (NB18) Helm, Schild und Gegenstaende am Koerper des eigenen Helden (LocalNpc.cpp): aus - helm, schild, gezogen, teile [Slot, Instanz]
+        SYNC_AUSSEHEN,
     };
 
     struct PlayerHit
@@ -104,6 +108,7 @@ namespace GOTHIC_ENGINE {
         float dmgTotal = 0;
         float dmgEffective = 0;
         float dmgReal = 0;
+        long long ms = 0;   // u299 (NB19): Zeitpunkt des Treffers (CoopCombatLead.cpp, Uebergabe)
     };
 
     struct SpellCast

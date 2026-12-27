@@ -15,12 +15,14 @@
 #include "CoopDiag.cpp"
 #include "CoopLook.cpp"        // v55: Name, Adresse, eigenes Aussehen aus dem COOP-Menue (Gothic.ini), NPC-Suche
 #include "Helpers.cpp"
+#include "CoopSpeicher.cpp"    // u304 (P459): Adressraum im Log, Warnung, bevor er voll ist
 #include "CoopWorlds.cpp"      // u29: getrennte Welten - Weltschluessel in den Grundpaketen, Spieler -> Welt
 #include "CoopDamage.cpp"
 #include "CoopDiagClient.cpp"
 #include "Debugger.cpp"
 #include "PlayerAnimation.cpp"
 #include "LocalNpc.cpp"
+#include "CoopGestalt.cpp"     // u301 (NB26): verwandelter Held - der Mitspieler sieht das Tier
 #include "RemoteNpc.cpp"
 #include "SyncHelpers.cpp"
 #include "CoopTrace.cpp"
@@ -31,6 +33,9 @@
 #include "CoopFarSync.cpp"     // v41: Verfolgungspunkt beim Mitspieler, Todesabgleich ausserhalb der Reichweite
 #include "CoopHitAuthority.cpp" // v53: Treffer auf den Helden eines Clients entscheidet der Client
 #include "CoopDialogSync.cpp"  // v26: Dialoge - einer je NPC, von aussen beobachtbar
+#include "CoopNamen.cpp"       // u306 (P464): Namen der NPCs nach dem Beitritt wie beim Host
+#include "CoopGildenwelt.cpp"  // u303 (NB38): Welt-Inhalte fuer die Gilden beider Helden
+#include "CoopSzenen.cpp"      // u303 (NB40): Szenen aus Tagesablaeufen - was ein Merker nur einmal zulaesst
 #include "CoopTruhe.cpp"       // u97: gemeinsame Coop-Truhe im Inventar (ITMI_COOP_TRUHE, Inhalt beim Host, im Spielstand)
 #include "CoopLogShip.cpp"     // v34/v35: Coop-Logs zum Partner (GothicCoopOthelloClient.log / GothicCoopOthelloHost.log)
 #include "CoopCombatLead.cpp"  // v72: Kampf-Uebergabe - NPCs, die gegen einen Client kaempfen, rechnet dessen PC
@@ -46,7 +51,9 @@
 #include "SpellCastProcessor.cpp"
 #include "ReviveFriendLoop.cpp"
 #include "Hooks.cpp"
+#include "CoopWeltStoff.cpp"     // u298b (P454): Diagnose - Materialien und Texturen des Weltgelaendes (-coopweltstoff)
 #include "OthelloHookOrder.cpp"
+#include "CoopHookFront.cpp"    // u299 (NB2): Haken des Coop vor die Ersatzfunktionen der Mod New Balance (Reihenfolge umstellen)
 #include "CoopDialogWatch.cpp"   // 18.10.2026: Dialog-Waechter (EV_PROCESSINFOS verloren)
 #include "CoopAudit.cpp"
 #include "CoopZeiger.cpp"      // u246 (P293): Zeiger-Pruefungen "> 0" im Skript-Bytecode auf "!= 0" (Objekte ueber 2 GB, Xeres u. a.)
@@ -56,6 +63,16 @@
 #include "Mods\ModLoA.cpp"     // u187: Mod-Profil Legend of Ahssun (Fundament + Mod-Varianten, docs\MODULE.md)
 #include "Mods\ModXeres.cpp"    // u246: Mod-Profil Xeres' Rueckkehr (-game:Xeres.ini)
 #include "Mods\ModArcholos.cpp" // u204: Mod-Profil The Chronicles of Myrtana: Archolos (ohne -game, erkannt an Data\KM_Scripts.mod)
+#include "Mods\ModNewBalanceProfil.h" // u299 (NB5): alle Werte, die der Coop fuer New Balance kennt (CoopModNewBalanceTeile, von einem Werkzeug erzeugt)
+#include "Mods\ModNewBalance.cpp" // u299 (NB1): Mod-Profil New Balance (ohne -game, erkannt an Data\AB_Scripts.vdf)
+#include "Mods\ModNewBalanceEinst.cpp" // u301 (NB23): New Balance - Einstellungen der Mod mit dem Mitspieler vergleichen
+#include "Mods\ModNewBalanceStrafe.cpp" // u299 (NB17): New Balance - Strafe der Mod fuer gesperrte Welten
+#include "Mods\CoopModForward.cpp"   // u299 (NB10): Weltfunktionen der Mod weiterleiten
+#include "Mods\ModNewBalanceFlaeche.cpp" // u301 (NB24): New Balance - Flaechenangriffe der Bosse treffen beide Helden
+#include "Mods\ModNewBalanceEp.cpp" // u301 (NB25): New Balance - Quest-Erfahrung ausserhalb von Gespraechen fuer beide Helden
+#include "Mods\ModNewBalanceZaehler.cpp" // u303 (NB39): New Balance - Zaehler aus Todesskripten zaehlen jeden Tod genau einmal
+#include "Mods\ModNewBalanceFern.cpp" // u303 (NB41): New Balance - Regeln "zu weit weg" gelten erst, wenn kein Held mehr in der Naehe ist
+#include "Mods\ModNewBalanceKrone.cpp" // u302 (NB37): New Balance - Eiskrone, Zepter und Schlaeferhelm gelten fuer beide Helden
 #include "Mods\CoopMods.cpp"   // u187: Verteiler der Mod-Profile (CoopModsInit)
 #include "Plugin.cpp"
 #include "CoopMenuLobby.cpp"   // v40: Mehrspieler im Hauptmenue (COOP_MENU.D, Haken auf zCMenu::HandleSelAction)

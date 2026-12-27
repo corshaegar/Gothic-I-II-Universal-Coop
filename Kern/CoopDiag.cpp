@@ -194,6 +194,8 @@ namespace GOTHIC_ENGINE {
     static double FpGtSum = 0., FpGtMax = 0., FpAbstandMax = 0., FpLetzterStart = 0., FpFensterStart = 0.;
     static int FpBilder = 0, FpUeber100 = 0;
 
+    void CoopSpeicherBericht();   // u304 (P459), CoopSpeicher.cpp
+
     void CoopFrameProfAdd(int abschnitt, double ms) {
         if (abschnitt < 0 || abschnitt >= FpN)
             return;
@@ -240,6 +242,7 @@ namespace GOTHIC_ENGINE {
         OthelloCompatLog("[%lld s, %s] Bildzeit (P262): %d Bilder in %.0f s (%.1f/s), Abstand max %.0f ms, ueber 100 ms %d-mal | GT je Bild Mittel %.1f ms,"
             " max %.0f ms (%s) | Abschnitte Mittel/max ms: %s", DiagSeconds(), DiagRole(), FpBilder, fenster / 1000., FpBilder * 1000. / fenster,
             FpAbstandMax, FpUeber100, FpGtSum / FpBilder, FpGtMax, langsam.empty() ? "-" : langsam.c_str(), teile.empty() ? "alle unter 1 ms" : teile.c_str());
+        CoopSpeicherBericht();
         FpBilder = FpUeber100 = 0;
         FpGtSum = FpGtMax = FpAbstandMax = 0.;
         FpFensterStart = startMs;

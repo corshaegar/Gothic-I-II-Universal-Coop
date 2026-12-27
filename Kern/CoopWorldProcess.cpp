@@ -315,6 +315,43 @@ namespace GOTHIC_ENGINE {
         return Ivk_WpTerminateProcess(h, code);
     }
 
+    // u299 (NB17): GD3D11 laedt dxgi.dll und d3d11.dll nur mit dem Namen. Liegt im Spielordner DXVK (New Balance bringt es mit), muss beides von
+    // dort kommen. Im versteckten Weltprozess war d3d11.dll von Windows schon geladen, dxgi.dll aber die von DXVK: D3D11CreateDevice stuerzte mit
+    // C0000005 ab, der Weltprozess kam in New Balance nie hoch (nachgestellt mit einem kleinen Programm; mit vollem Pfad entsteht das Geraet).
+    // Darum im Weltprozess beide mit vollem Pfad laden, wenn beide neben der Exe liegen. Sonst wie bisher
+    static bool WpGrafikPfad(LPCSTR name, char* out, size_t n) {
+        if (!name || (_stricmp(name, "dxgi.dll") && _stricmp(name, "d3d11.dll")))
+            return false;
+        char dir[MAX_PATH] = "";
+        if (!GetModuleFileNameA(NULL, dir, sizeof(dir)))
+            return false;
+        char* p = strrchr(dir, '\\');
+        if (!p)
+            return false;
+        p[1] = 0;
+        char a[MAX_PATH + 20], b[MAX_PATH + 20];
+        _snprintf(a, sizeof(a) - 1, "%sdxgi.dll", dir);
+        _snprintf(b, sizeof(b) - 1, "%sd3d11.dll", dir);
+        a[sizeof(a) - 1] = b[sizeof(b) - 1] = 0;
+        if (GetFileAttributesA(a) == INVALID_FILE_ATTRIBUTES || GetFileAttributesA(b) == INVALID_FILE_ATTRIBUTES)
+            return false;
+        _snprintf(out, n - 1, "%s%s", dir, name);
+        out[n - 1] = 0;
+        return true;
+    }
+
+    HMODULE WINAPI WpLoadLibraryA(LPCSTR name);
+    CInvoke<HMODULE(WINAPI*)(LPCSTR)> Ivk_WpLoadLibraryA(WpSysProc("kernel32.dll", "LoadLibraryA"), &WpLoadLibraryA);
+    HMODULE WINAPI WpLoadLibraryA(LPCSTR name) {
+        char p[MAX_PATH + 20];
+        if (WpGrafikPfad(name, p, sizeof(p)))
+            if (HMODULE h = LoadLibraryExA(p, NULL, LOAD_WITH_ALTERED_SEARCH_PATH)) {
+                WpLog("Grafik: %s aus dem Spielordner geladen (%s)", name, p);
+                return h;
+            }
+        return Ivk_WpLoadLibraryA(name);
+    }
+
     // u37 (P79): Gothics Einzelinstanz-Sperre. Test u36 (Mitschnitt: ExitProcess aus Gothic2.exe+102F2C): WinMain (0x00502ED0) legt
     // CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READONLY, 0, 0x20, "Lock_Gothic II") an; meldet GetLastError
     // ERROR_ALREADY_EXISTS (das Hauptspiel laeuft), ExitProcess(1). Die gleichnamige Hilfsfunktion winDoInstanceCheck (0x005035C0)
@@ -351,9 +388,9 @@ namespace GOTHIC_ENGINE {
     void CoopWpEarlyInit() {
         WpSkipInstanceLock();   // u37: sonst beendet Gothic sich gleich nach Game_Entry, wenn das Hauptspiel laeuft
         CoopProcessDetachHook = &WpDetach;
-        WpLog("Mitschnitt an (Meldungen %s/%s, TerminateProcess %s, Prozessende ueber DllMain)",
+        WpLog("Mitschnitt an (Meldungen %s/%s, TerminateProcess %s, Prozessende ueber DllMain, Grafikdateien %s)",
             Ivk_WpMessageBoxA.GetHookInfo().lpOriginal ? "ja" : "nein", Ivk_WpMessageBoxW.GetHookInfo().lpOriginal ? "ja" : "nein",
-            Ivk_WpTerminateProcess.GetHookInfo().lpOriginal ? "ja" : "nein");
+            Ivk_WpTerminateProcess.GetHookInfo().lpOriginal ? "ja" : "nein", Ivk_WpLoadLibraryA.GetHookInfo().lpOriginal ? "ja" : "nein");
     }
 
     // Weltdatei und Ausloeser-Datei einer Welt im Spielstand: "OLDWORLD\OLDWORLD.ZEN" -> OLDWORLD.SAV,
@@ -746,6 +783,13 @@ namespace GOTHIC_ENGINE {
 
     // <Spiel>\<Spielordner>_CoopWelt aufbauen bzw. auffrischen (jeder Start: GT, Skripte, Konfiguration koennen sich geaendert haben).
     // u49: Ziel als Parameter - derselbe Aufbau fuer den Testordner (CoopAutoTest.cpp)
+    // u299 (NB16, erster Lauf mit New Balance 25.12.): BassMusicController.dll greift im Hauptmenue auf Gothics Musik-Parser zu
+    // (parserMusic, 0x008D2140) - mit -znomusic gibt es ihn nicht, die Instanz stuerzt ab. Ist die Erweiterung geladen, starten
+    // Weltprozess und Testclient darum ohne -znosound/-znomusic; stumm sind sie ueber die Lautstaerke in ihrer eigenen Gothic.ini.
+    static bool WpMusikNoetig() {
+        return GetModuleHandleA("BASSMUSICCONTROLLER.DLL") != NULL;
+    }
+
     static bool WpEnsureCopyAt(const std::string& c, const char* what, std::string& why) {
         const std::string root = CoopGameRoot();
         WpSyncCount n;
@@ -819,6 +863,9 @@ namespace GOTHIC_ENGINE {
                 WritePrivateProfileStringA("GAME", "playLogoVideos", "0", ini.c_str()) &&
                 WritePrivateProfileStringA("SOUND", "soundEnabled", mitTon ? "1" : "0", ini.c_str()) &&
                 WritePrivateProfileStringA("SOUND", "musicEnabled", mitTon ? "1" : "0", ini.c_str());
+            if (!mitTon && WpMusikNoetig())   // u299 (NB16)
+                iniOk = WritePrivateProfileStringA("SOUND", "soundVolume", "0", ini.c_str()) &&
+                    WritePrivateProfileStringA("SOUND", "musicVolume", "0", ini.c_str()) && iniOk;
         }
         const bool exeOk = GetFileAttributesA((c + "\\system\\" + WpExeName()).c_str()) != INVALID_FILE_ATTRIBUTES;
         WpLog("%s %s: %d Dateien schon verknuepft, %d neu verknuepft, %d kopiert, %d Ordner-Verknuepfungen, %d Fehler%s%s; "
@@ -1348,8 +1395,9 @@ namespace GOTHIC_ENGINE {
         }
         char deskName[] = "WinSta0\\GothicCoopWelt";
         char cmd[2048];
-        _snprintf(cmd, sizeof(cmd), "\"%s\" -coopwelt:%lu:%lX:%d%s -zwindow -zres:%d,%d,32 -znosound -znomusic %s", exe, pid,
-            (unsigned long)(ULONG_PTR)hWndApp, WpHost.session, visible ? " -coopweltzeigen" : "", w, h, WpOwnArgs().c_str());
+        _snprintf(cmd, sizeof(cmd), "\"%s\" -coopwelt:%lu:%lX:%d%s -zwindow -zres:%d,%d,32%s %s", exe, pid,
+            (unsigned long)(ULONG_PTR)hWndApp, WpHost.session, visible ? " -coopweltzeigen" : "", w, h,
+            WpMusikNoetig() ? "" : " -znosound -znomusic", WpOwnArgs().c_str());   // u299 (NB16)
         cmd[sizeof(cmd) - 1] = 0;
         STARTUPINFOA si;
         ZeroMemory(&si, sizeof(si));
@@ -2453,8 +2501,10 @@ namespace GOTHIC_ENGINE {
 
     // UnionHooks.cpp _LoadEnd / Plugin.cpp Game_LoadEnd_SaveGame (nur im Weltprozess) - wie LoadEnd: Figuren der Spieler behalten,
     // alle anderen Zuordnungen der alten Welt vergessen
+    void CoopNbWeltprozessSperren();   // u302 (NB36, P436): Mods\ModNewBalanceStrafe.cpp
     void CoopWpWorldLoadEnd(bool fromSave) {
         CoopLegoFixPulse();   // u190 (P192): die Skripte der Mod haben beim Laden eingehakt - vor dem ersten Bild versetzen (wie LoadEnd)
+        CoopNbWeltprozessSperren();   // u302 (NB36, P436): im Weltprozess gibt es keinen Helden, den die Mod bestrafen koennte
         std::map<string, RemoteNpc*> keep;
         for (auto& pn : PlayerNpcs)
             if (SyncNpcs.count(pn.second))
@@ -2467,6 +2517,7 @@ namespace GOTHIC_ENGINE {
         NpcToUniqueNameList.clear();
         NamesCounter.clear();
         NpcToFirstRoutineWp.clear();
+        NamenErstlaufFertig = false;   // u302 (NB36, P438)
         KilledByPlayerNpcNames.clear();
         WpW.mirrorMs = 0;           // u46: Spiegel der neuen Welt beginnt neu (Namen beim ersten NPC-Paket)
         WpW.namesMs = 0;
@@ -2648,6 +2699,7 @@ namespace GOTHIC_ENGINE {
             if (CurrentMs >= nextLego) {
                 nextLego = CurrentMs + 1000;
                 CoopLegoFixPulse();
+                CoopNbWeltprozessSperren();   // u302 (NB36, P436)
                 CoopScriptMapPulse();   // u195 (P199): Skript-Spur im Absturzprotokoll auch im Weltprozess (Hooks.cpp)
                 CoopMausKaefigAus("Weltprozess");   // u251 (P301): eigener Desktop GothicCoopWelt
             }

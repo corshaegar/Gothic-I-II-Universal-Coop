@@ -95,6 +95,7 @@ namespace GOTHIC_ENGINE {
     static std::map<oCMobContainer*, CoopBestand> ChestDirty;      // Truhe ohne Oeffnen veraendert: Stand vorher
     static int ChestHookDepth = 0;
     static int WorldSyncApplying = 0;                              // > 0: eigene Aenderung, nicht melden
+    void CoopWorldSyncEigene(int d) { WorldSyncApplying += d; }   // u300 (P415): RemoteNpc.cpp, angezeigte Runen und Fackeln
     static oCMobContainer* CoopTruheObj = NULL;                    // u97: gemeinsame Coop-Truhe (CoopTruhe.cpp) - keine Welt-Truhe
     static unsigned long WorldSyncDiagLines = 0;
 
@@ -546,7 +547,7 @@ namespace GOTHIC_ENGINE {
                 return it;
         }
         zCArray<zCVob*> all;
-        ogame->GetGameWorld()->SearchVobListByClass(oCItem::classDef, all, NULL);
+        ogame->GetGameWorld()->SearchVobListByBaseClass(oCItem::classDef, all, NULL);
         for (int i = 0; i < all.GetNumInList(); i++) {
             oCItem* it = zDYNAMIC_CAST<oCItem>(all.GetSafe(i));
             if (it && it->GetObjectName() == name && CoopItemLiegtFrei(it, NULL, true))
@@ -692,7 +693,7 @@ namespace GOTHIC_ENGINE {
         }
 
         zCArray<zCVob*> items;
-        world->SearchVobListByClass(oCItem::classDef, items, NULL);
+        world->SearchVobListByBaseClass(oCItem::classDef, items, NULL);
         std::vector<std::string> parts(1);
         int inPart = 0, loose = 0;
         char buf[160];
@@ -930,7 +931,27 @@ namespace GOTHIC_ENGINE {
         LootRemovals[std::string(f->second.ToChar())][inst] += n;
     }
 
+    // u302 (NB32, P432): Beim Speichern packt New Balance die Inventare aller NPCs und des Helden aus und wieder ein. Fuer die Haken sah das wie
+    // Pluendern aus: Gold und Traenke verschwinden aus einer Leiche, im selben Bild "bekommt" der eigene Held dieselben Gegenstaende - und der
+    // Partner leerte seine Leiche. Alle 122 Meldungen der Testlaeufe vom 25.12. kamen so zustande, eine echte war nicht dabei. Was seit dem
+    // letzten Durchgang mit einem Speichern zusammenfiel, zaehlt deshalb nicht. Allgemein (Gothic 1/2 ohne die Mod: nie beobachtet)
+    static bool LootSpeichern = false;
+    static unsigned long CoopLootMeldungen = 0;   // Selbsttest: gesendete Pluender-Meldungen
+
+    void CoopLootSaveBegin() {
+        LootSpeichern = true;
+    }
+
     static void FlushNpcLoot() {
+        if (LootSpeichern) {
+            LootSpeichern = false;
+            static CoopDiagBudget b = { 0, 0 };
+            if (!LootRemovals.empty() && CoopDiagAllow(b, 10))
+                WorldSyncLog("Speichern: Inventar von %u Leichen aus- und eingepackt - kein Pluendern (P432)", (unsigned)LootRemovals.size());
+            LootRemovals.clear();
+            PlayerReceived.clear();
+            return;
+        }
         if (!LootRemovals.empty()) {
             for (auto const& npcKv : LootRemovals) {
                 CoopBestand taken;
@@ -951,6 +972,7 @@ namespace GOTHIC_ENGINE {
                 if (ServerThread)
                     j["by"] = MyselfId.ToChar();
                 WorldSyncSend(j, SYNC_NPC_LOOT);
+                CoopLootMeldungen++;
                 WorldSyncLog("gepluendert: %s -> %s", npcKv.first.c_str(), BestandText(taken).c_str());
             }
             LootRemovals.clear();
@@ -1104,6 +1126,43 @@ namespace GOTHIC_ENGINE {
         return true;
     }
 
+    // u306 (P466, erster Lauf der Testinstanzen in New Balance: der Host oeffnete die Tuer in Xardas' Turm, beim Client meldete sie Zustand 1 - er kam acht Minuten
+    // nicht hindurch; Nutzer schon am 18.11.: "Tueren sind nicht synchronisiert immer noch scheinbar"): Gothic rueckt Animationen nur bei wachen Vobs weiter
+    // (zCVob::DoFrameActivity, G2A 0x00602C60, G1 0x005D75A0). Einen Mob weckt sonst StartInteraction seines Benutzers, StartStateChange und StartAni tun es
+    // nicht. Beim Partner stand die Tuer also auf "offen", der Fluegel blieb zu - sichtbar und fuer die Kollision -, ein Hebel ruehrte sich nicht. Jetzt
+    // wecken und nach der Bewegung wieder schlafen legen wie StopInteraction. Was von selbst zurueckgeht (rewind), legt Gothic schlafen (oCMobInter::OnTick)
+    struct CoopMobWach { long long bis, ruhig; };   // spaetestens dann schlafen; seit wann in der Haltung des Zustands (0 = noch in Bewegung)
+    static std::map<oCMobInter*, CoopMobWach> MobWach;
+
+    static void MobWecken(oCMobInter* m) {
+        m->SetSleeping(FALSE);
+        if (m->rewind)
+            return;
+        if (!MobWach.count(m))
+            m->AddRef();
+        const CoopMobWach w = { GetCurrentMs() + 30000, 0 };
+        MobWach[m] = w;
+    }
+
+    static void MobWachPulse() {
+        const long long now = GetCurrentMs();
+        for (auto it = MobWach.begin(); it != MobWach.end();) {
+            oCMobInter* m = it->first;
+            const bool benutzt = m->npcsCurrent > 0;   // dann uebernimmt Gothic (StopInteraction)
+            zCModel* model = m->GetModel();
+            if (!it->second.ruhig && (!model || model->IsAnimationActive(zSTRING(("S_S" + std::to_string((int)m->state)).c_str()))))
+                it->second.ruhig = now;
+            if (!benutzt && now < it->second.bis && (!it->second.ruhig || now < it->second.ruhig + 1000)) {
+                ++it;
+                continue;
+            }
+            if (!benutzt && m->GetHomeWorld())
+                m->SetSleeping(TRUE);
+            m->Release();
+            it = MobWach.erase(it);
+        }
+    }
+
     // u137 (P134): Benutzung beim Partner nachvollziehen. Benutzt jemand anderes den Mob gerade (der eigene Held wartet in MobApplyEvent, u145), bleibt der Zustand ihm; der
     // Ausloeser gilt trotzdem - sonst liefen die Welten auseinander
     static void MobApplyUse(oCMobInter* m, int from, int to, int lk, const std::string& by, const char* why) {
@@ -1113,8 +1172,7 @@ namespace GOTHIC_ENGINE {
         if (!busy && was != to) {
             m->StartStateChange(NULL, from, to);   // nur die Animation des Mobs (ohne Benutzer wie beim Zurueckdrehen in oCMobInter::OnTick)
             m->state = m->state_target = to;
-            if (m->rewind)
-                m->SetSleeping(FALSE);
+            MobWecken(m);   // u306 (P466)
         }
         int targets = 0;
         if ((to == 0 || to == 1) && !m->triggerTarget.IsEmpty() && m->GetHomeWorld()) {
@@ -1457,8 +1515,7 @@ namespace GOTHIC_ENGINE {
                         if (ani >= 0)
                             model->StartAni(ani, 0);
                     }
-                    if (m->rewind)
-                        m->SetSleeping(FALSE);
+                    MobWecken(m);   // u306 (P466)
                     changed++;
                 }
             }
@@ -1546,7 +1603,8 @@ namespace GOTHIC_ENGINE {
     static void ReconcileItems() {
         oCWorld* world = ogame->GetGameWorld();
         zCArray<zCVob*> items;
-        world->SearchVobListByClass(oCItem::classDef, items, NULL);
+        // u299 (NB17): samt abgeleiteter Klassen - New Balance legt Gegenstaende als oCItemEx an, die genaue Suche fand sie nicht
+        world->SearchVobListByBaseClass(oCItem::classDef, items, NULL);
         std::map<std::string, std::vector<oCItem*>> mine;
         int total = 0;
         std::set<zCVob*> slots;
@@ -2082,6 +2140,9 @@ namespace GOTHIC_ENGINE {
         for (auto const& kv : ReportedStillInWorld)
             kv.first->Release();
         ReportedStillInWorld.clear();
+        for (auto const& kv : MobWach)   // u306 (P466)
+            kv.first->Release();
+        MobWach.clear();
         ChestDirty.clear();
         ChestLocks.clear();
         ChestOpenSnapshot.clear();
@@ -2124,6 +2185,7 @@ namespace GOTHIC_ENGINE {
         CoopFokusSperrePuls();   // u291 (P381), u297 (P408): Mitspieler mit gezogener Waffe nicht im Fokus
         CoopInstallDisableVobHook();   // einmal, im Hauptfaden, nach dem Laden aller Plugins
         ExpireWorldRemovals();
+        MobWachPulse();   // u306 (P466)
         if (MobSyncBase()) {
             MobPendingFlush();   // u137: in dieser Welt Benutztes, waehrend ich anderswo war
             MobBusyFlush();      // u145 (P146)
@@ -2541,6 +2603,9 @@ namespace GOTHIC_ENGINE {
         return !instigator && MobChainUntilMs && GetCurrentMs() < MobChainUntilMs;
     }
 
+    zCPar_Symbol* CoopNbAusgangVor(oCTriggerScript* ts);   // u303 (NB43)
+    void CoopNbAusgangNach(zCPar_Symbol* merker);
+
     // Skript in der Kette beim Partner: nur weiterreichen (zCTrigger::TriggerTarget), nicht ausfuehren
     void __fastcall oCTriggerScript_TriggerTarget_Coop(oCTriggerScript* _this, void* vtable, zCVob* instigator);
     CInvoke<void(__thiscall*)(oCTriggerScript*, zCVob*)> Ivk_oCTriggerScript_TriggerTarget_Coop(CoopAddr::oCTriggerScript_TriggerTarget, &oCTriggerScript_TriggerTarget_Coop,
@@ -2552,6 +2617,12 @@ namespace GOTHIC_ENGINE {
             _this->zCTrigger::TriggerTarget(instigator);
             return;
         }
+        // u303 (NB43, P447): Ausgang einer Arena von New Balance, solange der Mitspieler darin kaempft (Mods\ModNewBalanceFern.cpp)
+        struct Ausgang {
+            zCPar_Symbol* merker;
+            Ausgang(oCTriggerScript* ts) : merker(CoopNbAusgangVor(ts)) {}
+            ~Ausgang() { CoopNbAusgangNach(merker); }
+        } ausgang(_this);
         Ivk_oCTriggerScript_TriggerTarget_Coop(_this, instigator);
     }
 
@@ -2934,6 +3005,7 @@ namespace GOTHIC_ENGINE {
     int CoopHostNpcGoneSent = 0;                                                    // u157
     int CoopTouchSent = 0, CoopTouchSkips = 0, CoopNpcDropTakenEarly = 0;           // u158
     void CoopNpcDropNote(oCNpc*, zCVob*, const char*) {}
+    void CoopWorldSyncEigene(int) {}   // u300 (P415)
     void CoopWorldSyncItemLeavesWorld(zCVob*, const void*, const char*) {}
     bool CoopWorldSyncHandles(int) { return false; }
     void CoopWorldSyncReceive(json&, const std::string&) {}

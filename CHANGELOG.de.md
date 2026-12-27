@@ -6,6 +6,41 @@ Jeder Abschnitt nennt die Projektversion und für jedes Spiel und jede Mod die C
 oben. Ganz unten folgt die Vorgeschichte: der Othello-Coop 0.1.0–0.1.2 (github.com/corshaegar/Othello-Coop) und die
 unveröffentlichten Fassungen u1–u61, aus denen 0.2.0 hervorging. So ist hier jede Änderung seit der allerersten Fassung festgehalten.
 
+## 0.13.0 – Gothic 2 New Balance, verwandelte Helden, Maus im Inventar, Absturz-Korrekturen (Gothic I u306, Gothic II u306, Othello u306, Legend of Ahssun u306, Archolos u306, Xeres' Rückkehr u306, New Balance u306)
+
+Neu dabei ist Gothic 2 New Balance. Alle anderen Änderungen gelten für jedes Spiel, sofern nichts anderes dabeisteht. Geprüft sind sie in automatischen Testläufen mit Host und Client auf einem PC (Gothic 1, Gothic 2, New Balance, Othello, Legend of Ahssun, Archolos und Xeres' Rückkehr, 25. bis 27.12.2026). Von Hand auf zwei PCs sind sie noch nicht gespielt.
+
+**Neu**
+
+- **New Balance** (u299–u306): Der Coop unterstützt jetzt Gothic 2 New Balance, Stand 08.10.2026, mit oder ohne den Hotfix vom 15.10.2026. Quests, Tagebuch, Welt und Spielstände sind gemeinsam; Werte, Talente und Fertigkeiten behält jeder Held für sich. Was die Mod selbst berechnet, gilt auf beiden PCs: Schaden durch Magie, Gift und Flächenangriffe, Einfrieren, Betäuben und beschworene Wesen. Quest-Erfahrung für Truhen, Briefe, Hebel, Statuen und besondere Orte bekommen beide Helden. Die Geschosse der Bosse sind auf beiden PCs zu sehen, und ihre Flächenangriffe treffen beide. Am Mitspieler sieht man auch Helm, Schild, Fackel und Trophäen. Einem gefallenen Mitspieler hilft man mit der Funktion der Mod wieder auf. Beide Spieler brauchen dieselbe Version der Mod. Der Installer erkennt New Balance selbst und schaltet das alte Coop-Plugin der Mod ab (mit Sicherung) – beide zusammen funktionieren nicht.
+- **Verwandelte Helden** (u301, u304): Verwandelt sich ein Held mit einer Spruchrolle oder Rune in ein Tier, sieht der Mitspieler jetzt dieses Tier, und dessen Treffer zählen. Bisher blieb die Figur auf dem anderen PC ein Mensch. Vor einem Weltwechsel verwandelt der Coop den Helden zurück, so wie Gothic es an Übergängen selbst tut.
+- **Maus im Inventar** (u298): Inventar, Truhen, Plündern und Handel lassen sich in Gothic 1 und 2 jetzt mit der Maus bedienen: Überfahren wählt einen Gegenstand, ein Klick wirkt wie die Aktionstaste. Unter Othello sieht der Mauszeiger jetzt in allen Fenstern gleich aus.
+- **Helden verschiedener Gilden** (u303, Gothic 2): Viele Gegner, Gegenstände und Tagesabläufe legt das Spiel nur für die Gilde des eigenen Helden an. Gehören die Helden verschiedenen Gilden an, entsteht in der gemeinsamen Welt jetzt alles, was beide für die Aufgaben ihrer Gilde brauchen. Das gilt ab dem nächsten Kapitel; ein Kapitel, das schon vor dem Beitritt lief, bleibt, wie es ist.
+- **Liegen statt Sterben auch bei Gift und Feuer** (u303): Kostet Gift, Feuer oder ein Flächenangriff den letzten Lebenspunkt, während in der Nähe noch gekämpft wird, geht der Held jetzt ebenfalls zu Boden, statt zu sterben. Wer am Boden liegt, verliert kein Leben mehr.
+- **Coop-Renderer coop11** (u299) für Gothic 1 und Gothic 2: Das Zuschau-Fenster zeigt die Welt des Mitspielers jetzt auch mit DXVK.
+
+**Korrekturen**
+
+- **Gothic 1 fror nach längerer Spielzeit ein oder stürzte ab** (u304): Mit GD3D11 ging dem Spiel der Speicher aus, im Test nach gut zehn Minuten im Alten Lager beim nächsten Video. Der Coop hält jetzt gut 200 MB mehr frei. Wird es trotzdem knapp, warnt er im Spiel, damit noch Zeit zum Speichern bleibt.
+- **Absturz kurz nach einem Weltwechsel oder dem gemeinsamen Laden** (u304): Er trat auf, wenn ein Held in die Welt wechseln sollte, in der er schon war – etwa weil er sie selbst erreicht hatte, während ein Teleport zum Mitspieler noch wartete.
+- **Der erste Treffer des Clients ging verloren** (u304): Griff der Client einen ahnungslosen Gegner an, hatte dieser gleich darauf wieder so viel Leben wie vor dem Treffer.
+- **Lebenspunkte nach einer Verwandlung** (u304): Stand „Leben der Gegner“ nicht auf 100 %, hatte der Held nach dem Zurückverwandeln andere Lebenspunkte als vorher.
+- **Türen und Hebel beim Mitspieler** (u306): Öffnete ein Held eine Tür, blieb sie beim Mitspieler zu und versperrte ihm den Weg; auch Hebel bewegten sich dort nicht. Jetzt gehen sie auf beiden PCs mit.
+- **Beitritt nach einem neuen Spiel** (u306): Begann der Host ein neues Spiel und der Mitspieler kam danach dazu, konnten beide PCs Personen und Monster verschieden zuordnen: Ein Monster, das der eine erschlug, lebte beim anderen weiter. Jetzt gleicht der Client seine Liste beim Beitritt mit dem Host ab.
+- **Teleport-Rune in Legend of Ahssun und Archolos** (u305): Die Rune zum Mitspieler verbrauchte dort nur Mana, der Held sprang nicht. Beide Mods haben Gothics Teleport-Zauber aus ihren Skripten entfernt.
+- **Aufstehen in Archolos** (u305): Warf der Schaden der Mod den eigenen Helden zu Boden, blieb er bis zum nächsten Weltwechsel liegen. Jetzt steht er wieder auf.
+- **Von Skripten versetzte NPCs** (u304): Schickte ein Skript beim Client einen NPC an einen anderen Ort, kam er beim Host erst an, wenn er seinen alten Weg zu Ende gegangen war.
+- **Gespräche** (u302, Gothic 2): Gibt ein Gespräch einem NPC eine Waffe in die Hand oder nimmt es einen Gegenstand aus der Welt, gilt das jetzt auf beiden PCs.
+- **Fehlende und doppelte Gegner beim Client** (u302): Manche Gegner fehlten beim Client, andere standen dort doppelt. Neu eingesetzte Figuren haben jetzt auf beiden PCs dieselben Werte.
+- **Szenen mit mehreren Gegnerwellen** (u303): Sie konnten zu zweit stehen bleiben, wenn der Ablauf beim Client schneller war; die nächste Welle kam dann nie.
+- **Unverwundbare Gegner** (u300): Machte ein Skript einen Gegner unverwundbar, galt das manchmal nur auf einem PC.
+- **Zauber des Mitspielers** (u303): Einige änderten auch Schutzwerte oder Zustände des eigenen Helden.
+- **Runen und Schriftrollen** (u303): Manchmal fehlten sie nach dem Laden im Zauberbuch, obwohl sie als angelegt galten – auch die Teleport-Rune. Der Coop legt sie jetzt wieder hinein.
+- **Kampfhaltung des Mitspielers** (u303): Sie fehlte, wenn er beim Wechsel weiter als 45 m entfernt war.
+- **Speichern mit der Maus** (u298, Gothic 2): Der zweite Klick auf einen Speicherplatz schließt das Speichern jetzt ab.
+- **Abspann** (u301): Das Video lief auf beiden PCs zweimal hintereinander.
+- **Abstürze bei Kämpfen mit Magiern** (u300): wenn der Magier außer Reichweite kam oder der andere PC den Kampf übernahm, während in seinem Zauberbuch noch eine gelöschte Rune stand.
+
 ## 0.12.0 – Liegen statt Sterben, Notfall-Taste, Menüs ohne Pause, sichtbare Schüsse, NPCs reagieren auf den Client (Gothic I u297, Gothic II u297, Othello u297, Legend of Ahssun u297, Archolos u297, Xeres' Rückkehr u297)
 
 Die meisten Änderungen stammen aus gemeinsamen Spielrunden in Othello (auch über das Internet) und Archolos und aus den Logs der Spieler – vielen Dank! Die Änderungen aus u293 bis u297 sind noch nicht in einer Spielrunde geprüft.

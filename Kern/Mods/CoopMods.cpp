@@ -7,6 +7,7 @@ namespace GOTHIC_ENGINE {
     void CoopModLoAInit();   // Mods\ModLoA.cpp
     void CoopModArcholosInit();   // u204: Mods\ModArcholos.cpp
     void CoopModXeresInit();      // u246: Mods\ModXeres.cpp
+    void CoopModNewBalanceInit();   // u299 (NB1): Mods\ModNewBalance.cpp
 
     static const CoopModData& CoopModDataGet() {
         (void)CoopProfile();   // liest eingebautes Profil und Datei beim ersten Zugriff
@@ -63,6 +64,26 @@ namespace GOTHIC_ENGINE {
         return false;
     }
 
+    // u299 (NB3): "maskVars" des Profils - Ganzzahlen, deren Bits einzelne Merker sind; der Empfaenger uebernimmt nur die geaenderten Bits
+    // (CoopDialogSync.cpp, CoopModMaskMerge)
+    bool CoopModMaskVar(const char* nm) {
+        if (!nm || !*nm)
+            return false;
+        const CoopModData& d = CoopModDataGet();
+        if (!d.maskExact.empty() && std::binary_search(d.maskExact.begin(), d.maskExact.end(), std::string(nm)))
+            return true;
+        for (const std::string& s : d.maskPrefix)
+            if (!strncmp(nm, s.c_str(), s.size()))
+                return true;
+        return false;
+    }
+
+    // u299 (NB3): Bits des Partners uebernehmen, die er geaendert hat (vorher != nachher); die uebrigen bleiben wie hier
+    int CoopModMaskMerge(int hier, int vorher, int nachher) {
+        const int anders = vorher ^ nachher;
+        return (hier & ~anders) | (nachher & anders);
+    }
+
     // u207 (P241): "startVars" des Profils - Ablauf-Zaehler: der Story-Abgleich schickt nur den Start (0 -> Wert), danach zaehlt jeder PC
     // selbst (CoopDialogSync.cpp, DlgStartVarHold); die Pruefrunde "Alle Skript-Variablen gleich" laesst sie aus (CoopSelfTest.cpp)
     bool CoopModStartVar(const char* nm) {
@@ -97,6 +118,42 @@ namespace GOTHIC_ENGINE {
     // u275 (P347): "testWorld" des Profils - zweite Welt fuer die Welten-Schritte des Coop-Tests (CoopSelfTest.cpp, CTSecondWorld)
     const std::string& CoopModTestWorld() {
         return CoopModDataGet().testWorld;
+    }
+
+    // u299 (NB6): "npcVars" des Profils - Skriptkonstanten mit der Nummer eines Zusatzwerts je NPC, der abgeglichen wird
+    const std::vector<std::string>& CoopModNpcVars() {
+        return CoopModDataGet().npcVars;
+    }
+
+    // u299 (NB6): "joinVars" des Profils - Ganzzahlen, deren Aenderung in einem Gespraech wie ein Gildenbeitritt zaehlt
+    const std::vector<std::string>& CoopModJoinVars() {
+        return CoopModDataGet().joinVars;
+    }
+
+    // u299 (NB10): "worldFuncs" des Profils - Skriptfunktionen der Mod, die die Welt veraendert und weitergeleitet werden (Mods\CoopModForward.cpp)
+    const std::vector<std::string>& CoopModWorldFuncs() {
+        return CoopModDataGet().worldFuncs;
+    }
+
+    // u299 (NB17): "missionItems" des Profils - die echten Quest-Gegenstaende einer Mod, in der fast alles das Zeichen ITEM_MISSION traegt (leer =
+    // das Zeichen entscheidet; CoopDialogSync.cpp, CoopIstMission)
+    const std::vector<std::string>& CoopModMissionItems() {
+        return CoopModDataGet().missionItems;
+    }
+
+    // u299 (NB6): "heroFiles" des Profils - Dateien eines Spielstands, die dem eigenen Helden gehoeren (CoopSaveSync.cpp, TakeJobLoad)
+    const std::vector<std::string>& CoopModHeroFiles() {
+        return CoopModDataGet().heroFiles;
+    }
+
+    // u299 (NB6): "startFlag" des Profils - Ganzzahl, ungleich 0 wenn das Startgespraech der Mod fertig ist (leer = nichts genannt)
+    const std::string& CoopModStartFlag() {
+        return CoopModDataGet().startFlag;
+    }
+
+    // u299 (NB6): "saveFlag" des Profils - Ganzzahl oder Konstante, die 0 ist, solange die Mod das Speichern verbietet (leer = nichts genannt)
+    const std::string& CoopModSaveFlag() {
+        return CoopModDataGet().saveFlag;
     }
 
     // u199 (P221): "heroStates" des Profils - KI-Zustaende, in denen HERO den Spieler dort meint (CoopDialogSync.cpp, DoAIState).
@@ -173,6 +230,9 @@ namespace GOTHIC_ENGINE {
         case COOP_PROFILE_XERES:      // u246
             CoopModXeresInit();
             break;
+        case COOP_PROFILE_NEWBALANCE:   // u299 (NB1)
+            CoopModNewBalanceInit();
+            break;
         default:
             break;
         }
@@ -206,10 +266,29 @@ namespace GOTHIC_ENGINE {
                 d.source.c_str(), n, n ? ": " : "", vars.c_str(), nh, nh ? ": " : "", hero.c_str(), nd, nd ? ": " : "", delta.c_str(), nz,
                 nz ? ": " : "", zs.c_str(), (unsigned)d.worldVars.size(), d.worldVars.empty() ? "" : ": ", wv.c_str(), (unsigned)d.vobSync.size(),
                 (unsigned)d.configDefaults.size(), (unsigned)d.notes.size(), CoopModProfileStamp().c_str());
+            const unsigned nm2 = (unsigned)(d.maskExact.size() + d.maskPrefix.size());   // u299 (NB3)
+            if (nm2) {
+                std::string mask = CoopModJoin(d.maskExact, "", 8);
+                const std::string mpre = CoopModJoin(d.maskPrefix, "*", 4);
+                if (!mpre.empty())
+                    mask += (mask.empty() ? "" : ", ") + mpre;
+                OthelloCompatLog("Mod-Profil: %u Bitmasken, nur geaenderte Bits gehen zum Partner: %s", nm2, mask.c_str());
+            }
+            if (!d.npcVars.empty() || !d.joinVars.empty() || !d.heroFiles.empty() || !d.startFlag.empty() || !d.saveFlag.empty()) {   // u299 (NB6)
+                const std::string jv = CoopModJoin(d.joinVars, "", 8);
+                const std::string hf = CoopModJoin(d.heroFiles, "", 8);
+                OthelloCompatLog("Mod-Profil: %u Zusatzwerte je NPC, %u Beitritts-Werte (%s), %u Dateien des Helden (%s), Start-Merker %s, "
+                    "Speicher-Merker %s", (unsigned)d.npcVars.size(), (unsigned)d.joinVars.size(), jv.c_str(), (unsigned)d.heroFiles.size(),
+                    hf.c_str(), d.startFlag.empty() ? "-" : d.startFlag.c_str(), d.saveFlag.empty() ? "-" : d.saveFlag.c_str());
+            }
         }
         else if (p.id == COOP_PROFILE_MOD)
             OthelloCompatLog("Mod-Profil: %s (%s) - kein eigenes Profil, es laeuft das Fundament %s; Profil als Datei: %s (docs\\MODULE.md)",
                 p.name.c_str(), p.modIni.c_str(), COOP_FASSUNG, d.fileShown.c_str());
+        if (!d.missionItems.empty())   // u299 (NB17)
+            OthelloCompatLog("Mod-Profil: eigene Liste mit %u Quest-Gegenstaenden (statt des Zeichens ITEM_MISSION)", (unsigned)d.missionItems.size());
+        if (!d.worldFuncs.empty())   // u299 (NB10)
+            OthelloCompatLog("Mod-Profil: %u Weltfunktionen werden weitergeleitet", (unsigned)d.worldFuncs.size());
         if (d.fileFound && !d.fileUsed)
             OthelloCompatLog("Mod-Profil-Datei %s NICHT benutzt: %s", d.fileShown.c_str(), d.fileError.c_str());
         for (const std::string& w : d.warnings)
@@ -218,5 +297,82 @@ namespace GOTHIC_ENGINE {
             OthelloCompatLog("Mod-Profil: Vorgaben %s", CoopModJoin(d.applied, "", 20).c_str());
         for (const std::string& t : d.notes)
             OthelloCompatLog("Hinweis des Mod-Profils: %s", t.c_str());
+    }
+
+    // --- u299 (NB7): Zusatzwerte je NPC -----------------------------------------------------------------
+    //
+    // New Balance haengt an jedes NPC-Objekt 400 weitere Ganzzahlen, die Skripte mit RX_SetNpcVar(npc, AIVRX_..., wert) aendern.
+    // Die Mod-DLL (UNION_ABI.DLL) gibt sie heraus; der Coop meldet sie an (Mods\ModNewBalance.cpp) und liest/schreibt sie hier.
+    typedef int(__cdecl* CoopNpcExtraGetFn)(oCNpc*, int);
+    typedef void(__cdecl* CoopNpcExtraSetFn)(oCNpc*, int, int);
+
+    static CoopNpcExtraGetFn CoopNpcExtraGetFnPtr = NULL;
+    static CoopNpcExtraSetFn CoopNpcExtraSetFnPtr = NULL;
+    static int NpcExtraZahl = 0;
+
+    void CoopNpcExtraAnmelden(CoopNpcExtraGetFn lies, CoopNpcExtraSetFn setz, int zahl) {
+        if (!lies || !setz || zahl <= 0) {
+            CoopNpcExtraGetFnPtr = NULL;
+            CoopNpcExtraSetFnPtr = NULL;
+            NpcExtraZahl = 0;
+            return;
+        }
+        CoopNpcExtraGetFnPtr = lies;
+        CoopNpcExtraSetFnPtr = setz;
+        NpcExtraZahl = zahl;
+    }
+
+    int CoopNpcExtraCount() {
+        return NpcExtraZahl;
+    }
+
+    int CoopNpcExtraGet(oCNpc* npc, int nr) {
+        if (!npc || !CoopNpcExtraGetFnPtr || nr < 0 || nr >= NpcExtraZahl)
+            return 0;
+        return CoopNpcExtraGetFnPtr(npc, nr);
+    }
+
+    void CoopNpcExtraSet(oCNpc* npc, int nr, int wert) {
+        if (!npc || !CoopNpcExtraSetFnPtr || nr < 0 || nr >= NpcExtraZahl)
+            return;
+        CoopNpcExtraSetFnPtr(npc, nr, wert);
+    }
+
+    // u299 (NB7): die Zusatzwerte, die abgeglichen werden - "npcVars" des Profils (Skriptkonstanten mit der Nummer des Wertes).
+    // Beim ersten Aufruf gebaut; bis dahin leer (die DLL der Mod ist dann noch nicht angemeldet).
+    const std::vector<CoopNpcExtraVar>& CoopNpcExtraVars() {
+        static std::vector<CoopNpcExtraVar> liste;
+        static bool gebaut = false;
+        if (gebaut)
+            return liste;
+        if (!parser || NpcExtraZahl <= 0)
+            return liste;
+        gebaut = true;
+        const std::vector<std::string>& namen = CoopModNpcVars();
+        std::string fehlen;
+        for (const std::string& name : namen) {
+            zCPar_Symbol* sym = parser->GetSymbol(zSTRING(name.c_str()));
+            if (!sym) {
+                if (fehlen.size() < 200)
+                    fehlen += (fehlen.empty() ? "" : ", ") + name;
+                continue;
+            }
+            int nr = 0;
+            sym->GetValue(nr, 0);
+            if (nr < 0 || nr >= NpcExtraZahl) {
+                if (fehlen.size() < 200)
+                    fehlen += (fehlen.empty() ? "" : ", ") + name + " (" + std::to_string(nr) + ")";
+                continue;
+            }
+            CoopNpcExtraVar e;
+            e.name = name;
+            e.nr = nr;
+            e.maske = CoopModMaskVar(name.c_str());
+            liste.push_back(e);
+        }
+        if (!fehlen.empty())
+            OthelloCompatLog("New Balance: Zusatzwert(e) nicht uebernommen - %s", fehlen.c_str());
+        OthelloCompatLog("New Balance: %d Zusatzwerte je NPC werden abgeglichen", (int)liste.size());
+        return liste;
     }
 }

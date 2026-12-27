@@ -8,7 +8,7 @@ Inhalt (Ordner wie im Spielordner, zum Entpacken in den Gothic-Ordner):
   system/GothicCoopConfig.json          Vorgaben - ohne sie beendet GT das Spiel beim Start (Plugin.cpp)
   system/GothicCoopMod.vorlage.json     Vorlage fuer ein Mod-Profil (ab u194, inaktiv - Mods\\CoopModProfile.h)
   system/steam_api.dll, steam_appid.txt Steam-Verbindung (assets\\steam: Steam API mit SteamAPI_InitFlat, App 65540)
-  system/GD3D11/Bin/g1_avx2.dll         Coop-Renderer (ab u42 coop8, ab u295 coop10; wirkt nur mit installiertem GD3D11)
+  system/GD3D11/Bin/g1_avx2.dll         Coop-Renderer (ab u42 coop8, ab u295 coop10, ab u299 coop11; wirkt nur mit installiertem GD3D11)
   system/GothicCoop/Skripte/g1|othello/ beide Skriptsaetze der Gothic-1-Engine (u195, P204: die Skript-Weiche der DLL legt beim
                                         Start den Satz des erkannten Spiels nach system\\Autorun - ein Paket fuer Gothic 1 und Othello)
   GothicCoop-LIESMICH.txt               kurze Anleitung (dazu die der anderen Variante: -Othello.txt bzw. -Gothic1.txt)
@@ -49,7 +49,8 @@ Ab u42 (Versuch): Weltprozess auch in Gothic 1 - ist ein Mitspieler in einer and
 startet ein zweites, unsichtbares Gothic auf dem eigenen PC, laedt den neuesten Spielstand und jene Welt; das
 Zuschau-Fenster (Shift+F5, blauer Rahmen) zeigt den Mitspieler dort. Sein Ordner liegt im Gothic-Ordner
 ("Gothic\\Gothic_CoopWelt", legt GT selbst an; braucht ein NTFS-Laufwerk). Shift+F12 beendet ihn bzw. startet ihn wieder.
-Beide PCs brauchen den Renderer aus dieser ZIP (ab u295 coop10: ist in GD3D11 HDR an, hat auch das Zuschau-Fenster HDR).
+Beide PCs brauchen den Renderer aus dieser ZIP (ab u295 coop10: ist in GD3D11 HDR an, hat auch das Zuschau-Fenster HDR;
+ab u299 coop11: das Zuschau-Fenster zeigt die Welt des Mitspielers auch mit DXVK).
 Ab u62 (Projekt Gothic-I-II-Universal-Coop 0.2.0, Quelltext: https://github.com/corshaegar/Gothic-I-II-Universal-Coop):
 Union 1.0m liegt als Dateien bei.
 Ab u85: Gilden gelten je Held - Gilden-Dialoge teilen nur Helden derselben Gilde. Ab u96: Missions-Gegenstaende sind gemeinsam:
@@ -84,6 +85,11 @@ Ab u245: setzt ein Skript des Clients einen NPC ein, den sein Tagesablauf gleich
 nicht mehr doppelt.
 Ab u246: Skripte, die Zeiger mit "> 0" pruefen, versagen oberhalb von 2 GB nicht mehr. Schleifen einer Mod, die sich ueber
 einen Trigger selbst wieder ausloesen, laufen auf jedem PC fuer sich.
+Ab u298: Maus auch in Inventar, Truhen, beim Pluendern und beim Handel (Ueberfahren waehlt, ein Klick wirkt wie die Aktionstaste).
+Ab u301: verwandelt sich ein Held, sieht der Mitspieler das Tier, und dessen Treffer zaehlen.
+Ab u304: mit GD3D11 bleiben gut 200 MB mehr Speicher frei - lange Spiele frieren nicht mehr ein; wird es trotzdem knapp, warnt der
+Coop. Der erste Treffer des Clients auf einen ahnungslosen Gegner geht nicht mehr verloren. Kein Absturz mehr, wenn ein Held in die
+Welt wechseln soll, in der er schon ist.
 """
 
 SKRIPTE =('COOP_MENU.D', 'COOP_ITEMS.D', 'PC_MULTIPLAYER_HERO.D')

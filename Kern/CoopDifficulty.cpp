@@ -66,6 +66,8 @@ namespace GOTHIC_ENGINE {
     bool CoopDiffXpNoShare();
     void CoopDiffPartnerXpBegin();
     void CoopDiffPartnerXpEnd();
+    bool CoopDiffOwnXpBegin(oCNpc* npc);   // u299 (NB17): Haken auf DoAIState (CoopDialogSync.cpp)
+    void CoopDiffOwnXpEnd();
     float CoopDiffXpRangeCm();
     int CoopDiffHpBase(oCNpc* n);
     void CoopDiffHpFromHost(oCNpc* n, int hpMax, int base);
@@ -358,6 +360,42 @@ namespace GOTHIC_ENGINE {
         return COOP_ENGINE_SWITCH("XP_PER_LEVEL_DEAD", "XP_PER_LEVEL_DEAD", "XP_PER_VICTORY", "XP_PER_VICTORY");
     }
 
+    // u299 (NB17): In New Balance ist XP_PER_VICTORY keine Konstante, sondern eine Variable: Die Mod setzt sie nach ihrer eigenen Schwierigkeit
+    // (5 bis 20) erst im Gespraech am Anfang, prueft sie jede Sekunde (RX_CHECKLOOP), sie steht im Spielstand und geht durch den Story-Abgleich.
+    // Der erste Lauf merkte sich 0 als Skriptwert und hielt sie auf 0 - im Coop gab es fuer keinen Gegner Erfahrung. Eine Variable bleibt darum
+    // unberuehrt; der Anteil gilt nur, waehrend das Skript rechnet: Kill des Partners wie bisher, eigener Kill im Todes- bzw. Ohnmachtsskript.
+    static zCPar_Symbol* DiffXpVarSym = NULL;   // nur gesetzt, wenn der Wert eine Variable ist
+    static int DiffXpVarBase = 0, DiffXpVarSet = 0, DiffXpVarDepth = 0;
+
+    static bool DiffXpIsVar() {
+        zCPar_Symbol* s = parser ? parser->GetSymbol(DiffXpConstName()) : NULL;
+        DiffXpVarSym = s && !(s->flags & zPAR_FLAG_CONST) ? s : NULL;
+        return DiffXpVarSym != NULL;
+    }
+
+    // Variable fuer die Dauer eines Skripts auf pct % ihres Werts (verschachtelt zaehlt der aeusserste Aufruf)
+    static void DiffXpVarBegin(int pct, const char* why) {
+        if (DiffXpVarDepth++ > 0 || !DiffXpVarSym)
+            return;
+        DiffXpVarSym->GetValue(DiffXpVarBase, 0);
+        DiffXpVarSet = (DiffXpVarBase * pct + 50) / 100;
+        if (DiffXpVarSet == DiffXpVarBase)
+            return;
+        DiffXpVarSym->SetValue(DiffXpVarSet, 0);
+        static CoopDiagBudget budget = { 0, 0 };
+        if (CoopDiagAllow(budget, 20))
+            DiffLog("Kampf-EP: %s %d -> %d fuer dieses Skript (%d %%, %s)", DiffXpConstName(), DiffXpVarBase, DiffXpVarSet, pct, why);
+    }
+
+    static void DiffXpVarEnd() {
+        if (DiffXpVarDepth <= 0 || --DiffXpVarDepth > 0 || !DiffXpVarSym)
+            return;
+        int cur = 0;
+        DiffXpVarSym->GetValue(cur, 0);
+        if (cur == DiffXpVarSet && cur != DiffXpVarBase)   // hat das Skript den Wert selbst geaendert, gilt seiner
+            DiffXpVarSym->SetValue(DiffXpVarBase, 0);
+    }
+
     static void DiffSetXpConst(int pct, const char* why) {
         if (!parser)
             return;
@@ -384,14 +422,36 @@ namespace GOTHIC_ENGINE {
         if (!DiffCoopOn() || DiffPartnerDepth++ > 0)
             return;
         const DiffRules& r = DiffEff();
-        DiffSetXpConst(DiffXpAllPct[r.xa] * DiffXpPartnerPct[r.xp] / 100, "Kill des Partners");
+        const int pct = DiffXpAllPct[r.xa] * DiffXpPartnerPct[r.xp] / 100;
+        if (DiffXpIsVar())   // u299 (NB17)
+            DiffXpVarBegin(pct, "Kill des Partners");
+        else
+            DiffSetXpConst(pct, "Kill des Partners");
     }
 
     void CoopDiffPartnerXpEnd() {
         if (DiffPartnerDepth <= 0)
             return;
-        if (--DiffPartnerDepth == 0)
-            DiffSetXpConst(DiffXpOwnPct, "zurueck");
+        if (--DiffPartnerDepth == 0) {
+            if (DiffXpVarSym)   // u299 (NB17)
+                DiffXpVarEnd();
+            else
+                DiffSetXpConst(DiffXpOwnPct, "zurueck");
+        }
+    }
+
+    // u299 (NB17): "EP allgemein" fuer eigene Kills, wenn der Wert eine Variable der Mod ist - rund um das Todes- bzw. Ohnmachtsskript des
+    // Gegners (Haken auf oCNpc_States::DoAIState, CoopDialogSync.cpp). true = CoopDiffOwnXpEnd muss folgen
+    bool CoopDiffOwnXpBegin(oCNpc* npc) {
+        if (DiffXpOwnPct == 100 || !DiffXpVarSym || DiffPartnerDepth > 0 || !npc || npc == player || !DiffCoopOn() ||
+            !(npc->IsDead() || npc->IsUnconscious()))
+            return false;
+        DiffXpVarBegin(DiffXpOwnPct, "eigener Kill");
+        return true;
+    }
+
+    void CoopDiffOwnXpEnd() {
+        DiffXpVarEnd();
     }
 
     // --- v70: Leben der Gegner als echte Lebenspunkte ------------------------------------------------------------------------
@@ -411,8 +471,12 @@ namespace GOTHIC_ENGINE {
         return (int)floorf(v + 0.5f);
     }
 
+    bool CoopGestaltVerborgen(oCNpc* npc);   // CoopGestalt.cpp
+
     static bool DiffHpEligible(oCNpc* n) {
-        if (!n || n == player || PlayerNpcs.count(n))
+        // u304 (P457, Test in Gothic 2): der eigene Held, solange er verwandelt ist, steht als NPC in der Liste der Welt - bis u303 bekam er die
+        // Lebenspunkte der Gegner (bei "Leicht" 30 statt 40) und behielt sie zurueckverwandelt bis zum naechsten Laden
+        if (!n || n == player || PlayerNpcs.count(n) || CoopGestaltVerborgen(n))
             return false;
         if (CoopLeadIsRemote(n))
             return false;   // v72: fuehrt gerade ein Client im Kampf - HP kommen von dort (schon skaliert)
@@ -634,7 +698,8 @@ namespace GOTHIC_ENGINE {
         if (now >= nextXpMs && DiffPartnerDepth == 0) {
             nextXpMs = now + 1000;
             DiffXpOwnPct = on ? DiffXpAllPct[eff.xa] : 100;
-            DiffSetXpConst(DiffXpOwnPct, NULL);
+            if (!DiffXpIsVar())   // u299 (NB17)
+                DiffSetXpConst(DiffXpOwnPct, NULL);
         }
         // v70: Leben der Gegner - der Host skaliert, ohne Coop (auch Client getrennt) zurueck auf den Grundwert
         if (now >= DiffHpNextMs && player && ogame && !IsLoadingLevel && !IsSavingGame) {
@@ -836,6 +901,8 @@ namespace GOTHIC_ENGINE {
     bool CoopDiffXpNoShare() { return false; }
     void CoopDiffPartnerXpBegin() {}
     void CoopDiffPartnerXpEnd() {}
+    bool CoopDiffOwnXpBegin(oCNpc*) { return false; }   // u299 (NB17)
+    void CoopDiffOwnXpEnd() {}
     float CoopDiffXpRangeCm() { return (float)BROADCAST_DISTANCE; }
     int CoopDiffHpBase(oCNpc*) { return -1; }
     void CoopDiffHpFromHost(oCNpc*, int, int) {}

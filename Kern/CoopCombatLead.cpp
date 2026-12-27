@@ -76,6 +76,15 @@ namespace GOTHIC_ENGINE {
     static std::map<std::string, long long> CoopLeadCooldown;        // Host: NPC-Name -> nicht vor ... wieder abgeben
     static std::map<std::string, CoopLeadMineEntry> CoopLeadsMine;   // Client: selbst gefuehrte NPCs
     static std::set<oCNpc*> CoopLeadRemoteSet, CoopLeadMineSet;       // schnelle Abfrage in den Haken
+    // u299 (NB19, 2. Lauf zu zweit, Schritt 104: Treffer 60 -> 55, danach stand das Tier wieder bei 60): Der erste Treffer und die Uebergabe
+    // ueberschneiden sich. Das getroffene Tier will sofort reagieren, die Anfrage geht VOR dem Treffer hinaus (gemessen wird er erst zwei
+    // Bilder spaeter). Der Host uebergibt mit seinem Stand von vorher und uebergeht den Treffer danach, weil schon der Client fuehrt. Darum
+    // merkt sich der Client, was sein letzter Treffer uebrig liess, und nimmt bei der Uebernahme den kleineren Wert
+    struct CoopLeadOwnHitEntry {
+        int hp;
+        long long ms;
+    };
+    static std::map<std::string, CoopLeadOwnHitEntry> CoopLeadOwnHits;
     static bool CoopLeadCfgRead = false, CoopLeadOn = true;
     static long long CoopLeadNextHostMs = 0, CoopLeadNextMineMs = 0;
     static unsigned long CoopLeadGiven = 0, CoopLeadReturned = 0;
@@ -93,6 +102,24 @@ namespace GOTHIC_ENGINE {
     struct CoopKoWatchEntry { oCNpc* npc; std::string name; long long t0; int stage; };
     static CoopKoWatchEntry CoopKoWatch = { NULL, std::string(), 0, 0 };
     static bool CoopKoWasDown = false;
+    // u302 (NB28, P427): Friedensregeln (Ork-Orkruestung, Untotenschild/CONVERTTOUNDEAD, Innos' Auge
+    // fuer Drachen) pruefen im Skript NPC_ISPLAYER(OTHER). Beim Host ist die Figur des
+    // Mitspielers ein NPC, kein Spieler -- die Regeln greifen nicht, und der NPC greift an.
+    // Der Host fragt den PC, der die Figur besitzt, was dessen Held entscheiden wuerde.
+    struct CoopLeadPeaceEntry {
+        long long gefragt;   // wann die Frage hinausging (0 = keine offen)
+        long long ruhe;      // bis wann Ruhe ("friede" r=1)
+        long long selbst;    // bis wann der Host selbst urteilt (r=0 / keine Antwort)
+        long long lastMs;    // letzte Verwendung (Aufraeumen > 300 Eintraege)
+        long long neu;       // u306 (P470): bis wann warten - dort gibt es den NPC noch nicht ("friede" r=2)
+        int neuMal;          // u306 (P470): so oft schon gewartet
+    };
+    static std::map<std::string, CoopLeadPeaceEntry> CoopLeadPeaceMap;   // Host: "NPC|Owner"
+    static std::map<std::string, long long> CoopLeadSchau;               // Client: NPC-Name -> ms
+    static unsigned long CoopLeadFriedeZahl = 0;
+    static CoopDiagBudget CoopLeadPeaceBHost = { 0, 0 }, CoopLeadPeaceBClient = { 0, 0 };
+    static std::set<std::string> CoopLeadPeaceGemeldet;                  // Client: NPCs, fuer die schon eine Zeile im Log steht
+    bool CoopNbActive();   // Mods\ModNewBalance.cpp
 
     static void CoopLeadReadConfig() {
         if (CoopLeadCfgRead)
@@ -207,6 +234,66 @@ namespace GOTHIC_ENGINE {
 
     static bool LeadInWorld(oCNpc* npc) {
         return npc && npc->GetHomeWorld() && npc->vobLeafList.GetNum() > 0 && npc->GetModel();
+    }
+
+    // u302 (NB28, P427), Host: ein NPC sieht die Figur des Mitspielers - ob er sie in Ruhe laesst,
+    // entscheidet der PC der Figur. true = Host urteilt nicht selbst (Original unterdrueckt),
+    // false = Original aufrufen wie bisher.
+    bool CoopLeadFrageMitspieler(oCNpc* npc, oCNpc* figur) {
+        if (!CoopNbActive() || !ServerThread || !CoopLeadOn || !player || IsCoopPaused ||
+            IsLoadingLevel || CoopWpMirroring())
+            return false;
+        if (!npc || npc == player || PlayerNpcs.count(npc))
+            return false;
+        if (!figur || !PlayerNpcs.count(figur) || figur->IsDead() || figur->IsUnconscious())
+            return false;
+        const std::string nn = LeadNameOf(npc);
+        const std::string owner = LeadNameOf(figur);
+        if (nn.empty() || owner.empty() || LeadIsParty(npc))
+            return false;
+        const std::string key = nn + "|" + owner;
+        if (CoopLeadsHost.count(nn))
+            return true;   // NPC schon beim Client -- dort entscheidet er selbst
+        auto it = CoopLeadPeaceMap.find(key);
+        long long now = CurrentMs;
+        if (it != CoopLeadPeaceMap.end()) {
+            CoopLeadPeaceEntry& e = it->second;
+            e.lastMs = now;
+            if (now < e.selbst)
+                return false;
+            if (now < e.ruhe || now < e.neu)
+                return true;
+            if (e.gefragt && now - e.gefragt < 1500)
+                return true;
+            if (e.gefragt) {   // keine Antwort bekommen
+                e.selbst = now + 10000;
+                e.gefragt = 0;
+                if (CoopDiagAllow(CoopLeadPeaceBHost, 20))
+                    OthelloCompatLog("[%lld s, %s] Friedensregel: %s sieht %s, von dort keine Antwort - der Host rechnet 10 s selbst (P427)",
+                        DiagSeconds(), DiagRole(), nn.c_str(), owner.c_str());
+                return false;
+            }
+        }
+        else if (CoopLeadPeaceMap.size() > 300) {
+            for (auto ri = CoopLeadPeaceMap.begin(); ri != CoopLeadPeaceMap.end();) {
+                if (now - ri->second.lastMs > 30000)
+                    ri = CoopLeadPeaceMap.erase(ri);
+                else
+                    ++ri;
+            }
+        }
+        json j;
+        j["op"] = "schau";
+        j["to"] = owner;
+        j["n"] = nn;
+        static const int aivFrei = LeadAivIndex("AIV_ENEMYOVERRIDE", -1);   // hier schon freigegeben (0) - gilt dann auch dort
+        if (aivFrei >= 0 && !npc->aiscriptvars[aivFrei])
+            j["frei"] = 1;
+        LeadSend(j);
+        CoopLeadPeaceEntry& neu = CoopLeadPeaceMap[key];   // ruhe bleibt stehen (abgelaufen) - nur die erste Antwort kommt ins Log
+        neu.gefragt = now;
+        neu.lastMs = now;
+        return true;
     }
 
     // RemoteNpc eines NPCs entfernen, ohne den NPC zu loeschen (DESTROY_NPC wuerde ihn aus der Welt nehmen)
@@ -458,6 +545,14 @@ namespace GOTHIC_ENGINE {
     static void LeadHostWant(json& e, const std::string& id, const std::string& n) {
         const std::string st = e.contains("st") && e["st"].is_string() ? e["st"].get<std::string>() : std::string();
         oCNpc* npc = LeadNpcByName(n);
+        {   // u302 (NB28, P427): das ist auch die Antwort auf eine offene Frage
+            const std::string pk = n + "|" + id;
+            auto pi = CoopLeadPeaceMap.find(pk);
+            if (pi != CoopLeadPeaceMap.end()) {
+                pi->second.gefragt = 0;
+                pi->second.ruhe = 0;
+            }
+        }
         oCNpc* fig = NULL;
         {
             auto f = PlayerNameToNpc.find(string(id.c_str()));
@@ -505,6 +600,11 @@ namespace GOTHIC_ENGINE {
             if (CoopDiagAllow(budgetNein, 20))
                 OthelloCompatLog("[%lld s, %s] Reaktion: %s auf %s (%s) abgelehnt - %s (P390)", DiagSeconds(), DiagRole(), n.c_str(), id.c_str(),
                     st.c_str(), nein);
+            // u302 (NB28, P427): Er wuerde den Mitspieler angreifen, kann ihm aber nicht uebergeben werden - dann rechnet der Host kurz selbst,
+            // sonst liesse der NPC ihn in Ruhe, solange der Grund besteht
+            auto pi = CoopLeadPeaceMap.find(n + "|" + id);
+            if (pi != CoopLeadPeaceMap.end())
+                pi->second.selbst = CurrentMs + 3000;
             return;
         }
         if (npc->GetInteractMob() || npc->interactItem)
@@ -541,6 +641,13 @@ namespace GOTHIC_ENGINE {
                 LeadHostReclaim(it, "Verbindung getrennt", false);
                 it = next;
             }
+            else
+                ++it;
+        }
+        const std::string ende = "|" + id;   // u302 (NB28, P427)
+        for (auto it = CoopLeadPeaceMap.begin(); it != CoopLeadPeaceMap.end();) {
+            if (it->first.size() > ende.size() && it->first.compare(it->first.size() - ende.size(), ende.size(), ende) == 0)
+                it = CoopLeadPeaceMap.erase(it);
             else
                 ++it;
         }
@@ -652,7 +759,15 @@ namespace GOTHIC_ENGINE {
         // v108 (Test v108): Stand des Hosts aus der Uebergabe uebernehmen. Ein Treffer des Clients kurz davor ging verloren: der
         // Host zog ihn ab (191 -> 190) und gab den NPC mit HP 190 ab, der Client fuehrte mit seinen 191 weiter.
         const int hpMax = e.contains("hpmax") && e["hpmax"].is_number_integer() ? e["hpmax"].get<int>() : 0;
-        const int hp = e.contains("hp") && e["hp"].is_number_integer() ? e["hp"].get<int>() : 0;
+        int hp = e.contains("hp") && e["hp"].is_number_integer() ? e["hp"].get<int>() : 0;
+        auto eigen = CoopLeadOwnHits.find(n);   // u299 (NB19)
+        if (eigen != CoopLeadOwnHits.end()) {
+            if (CurrentMs - eigen->second.ms < 3000 && eigen->second.hp < hp) {
+                LeadLog("%s: Uebergabe mit HP %d ohne den eigenen Treffer davor - weiter mit HP %d (NB19)", n.c_str(), hp, eigen->second.hp);
+                hp = eigen->second.hp;
+            }
+            CoopLeadOwnHits.erase(eigen);
+        }
         if (hpMax > 0)
             npc->SetAttribute(NPC_ATR_HITPOINTSMAX, hpMax);
         if (hp > 0)
@@ -697,6 +812,33 @@ namespace GOTHIC_ENGINE {
         LeadLog("fuehre %s jetzt selbst (%s, %.1f m, HP %d) - KI, Schlaege und Treffer rechnet dieser PC%s", n.c_str(), st.c_str(),
             (npc->GetPositionWorld() - player->GetPositionWorld()).LengthApprox() / 100.f, npc->GetAttribute(NPC_ATR_HITPOINTS),
             reakt ? " - Reaktion auf den eigenen Helden (P390)" : "");
+    }
+
+    // u299 (NB19): eigener Treffer fertig gemessen (CoopDamage.cpp), der NPC lebt noch. Fuehrt ihn der Client schon und war der Treffer vor der
+    // Uebernahme, hat deren Stand ihn ueberschrieben - nachziehen; sonst fuer eine gleich folgende Uebergabe merken
+    void CoopLeadOwnHit(oCNpc* npc, int hpBefore, float damage, long long ms) {
+        if (!npc || !ClientThread || ServerThread || PlayerNpcs.count(npc))
+            return;
+        const std::string n = LeadNameOf(npc);
+        const int schaden = (int)damage;
+        if (n.empty() || schaden <= 0)
+            return;
+        auto mine = CoopLeadsMine.find(n);
+        if (mine != CoopLeadsMine.end()) {
+            const int jetzt = npc->GetAttribute(NPC_ATR_HITPOINTS);
+            if (ms <= mine->second.since && jetzt > 1 && jetzt > hpBefore - schaden) {
+                npc->SetAttribute(NPC_ATR_HITPOINTS, jetzt - schaden > 1 ? jetzt - schaden : 1);
+                LeadLog("%s: eigener Treffer (%d) von vor der Uebernahme nachgezogen, HP %d -> %d (NB19)", n.c_str(), schaden, jetzt,
+                    npc->GetAttribute(NPC_ATR_HITPOINTS));
+            }
+            return;
+        }
+        if (hpBefore - schaden <= 0)
+            return;
+        if (CoopLeadOwnHits.size() > 64)
+            for (auto it = CoopLeadOwnHits.begin(); it != CoopLeadOwnHits.end();)
+                it = CurrentMs - it->second.ms > 5000 ? CoopLeadOwnHits.erase(it) : std::next(it);
+        CoopLeadOwnHits[n] = { hpBefore - schaden, ms };
     }
 
     static void LeadMinePulse() {
@@ -769,8 +911,9 @@ namespace GOTHIC_ENGINE {
         const std::string n = LeadNameOf(npc);
         if (n.empty() || CoopLeadsMine.count(n))
             return;
+        const bool gefragt = CoopLeadSchau.erase(n) > 0;   // u302 (NB28, P427): der Host will es gerade wissen - ohne Wartezeit antworten
         long long& last = CoopLeadWantMs[n];
-        if (last && CurrentMs - last < 2000)
+        if (!gefragt && last && CurrentMs - last < 2000)
             return;
         last = CurrentMs;
         if (CoopLeadWantMs.size() > 256) {
@@ -809,6 +952,53 @@ namespace GOTHIC_ENGINE {
 
     // ===== beide =====================================================================================================
 
+    // u302 (NB28, P427), Client: Der Host fragt, ob einer seiner NPCs den eigenen Helden angreifen wuerde. Die normale Wahrnehmung der Engine
+    // laeuft hier mit dem richtigen Helden. Will er angreifen, kommt CoopLeadWant dazwischen und bittet um den NPC, sonst gilt Frieden
+    static void LeadSchauAntwort(const std::string& n, int r) {
+        json j;
+        j["op"] = "friede";
+        j["n"] = n;
+        j["r"] = r;
+        LeadSend(j);
+    }
+
+    static void LeadMineSchau(json& e, const std::string& n) {
+        if (CoopLeadsMine.count(n))
+            return;
+        oCNpc* npc = LeadNpcByName(n);
+        if (!CoopLeadOn || !player || IsCoopPaused || IsLoadingLevel || (npc && (npc->IsDead() || npc->IsUnconscious()))) {
+            LeadSchauAntwort(n, 0);   // kann hier nicht urteilen - der Host rechnet wie bisher
+            return;
+        }
+        // u306 (P470, voller Lauf 27.12.2026): Der Host fragt schon, waehrend ein eben eingesetzter NPC hier erst entsteht oder noch nichts
+        // wahrnimmt. Bis u305 hiess auch das 0: der Host rechnete 10 s selbst, und der Untote griff trotz Untotenschild an
+        if (!npc || !LeadInWorld(npc) || !npc->HasPerception(NPC_PERC_ASSESSENEMY)) {
+            LeadSchauAntwort(n, 2);
+            return;
+        }
+        static const int aivFrei = LeadAivIndex("AIV_ENEMYOVERRIDE", -1);
+        if (aivFrei >= 0 && e.contains("frei"))
+            npc->aiscriptvars[aivFrei] = 0;
+        CoopLeadSchau[n] = CurrentMs;
+        npc->AssessEnemy_S(player);
+    }
+
+    static void LeadSchauPuls() {
+        for (auto it = CoopLeadSchau.begin(); it != CoopLeadSchau.end();) {
+            if (CurrentMs - it->second <= 700) {
+                ++it;
+                continue;
+            }
+            if (!CoopLeadsMine.count(it->first)) {
+                LeadSchauAntwort(it->first, 1);
+                if (CoopLeadPeaceGemeldet.insert(it->first).second && CoopDiagAllow(CoopLeadPeaceBClient, 20))
+                    OthelloCompatLog("[%lld s, %s] Friedensregel: %s laesst den eigenen Helden in Ruhe - dem Host gemeldet (P427)", DiagSeconds(),
+                        DiagRole(), it->first.c_str());
+            }
+            it = CoopLeadSchau.erase(it);
+        }
+    }
+
     void CoopLeadReceive(json& e, const std::string& id) {
         CoopTraceCount(TRACE_RECV, SYNC_NPC_LEAD);
         CoopLeadReadConfig();
@@ -828,6 +1018,33 @@ namespace GOTHIC_ENGINE {
                     LeadHostWant(e, id, n);
                 return;
             }
+            if (op == "friede") {   // u302 (NB28, P427)
+                const std::string owner = id;
+                const std::string pk = n + "|" + owner;
+                auto pi = CoopLeadPeaceMap.find(pk);
+                if (pi == CoopLeadPeaceMap.end())
+                    return;
+                pi->second.gefragt = 0;
+                const int r = e.contains("r") && e["r"].is_number() ? e["r"].get<int>() : 0;
+                if (r == 1) {
+                    const bool erste = pi->second.ruhe == 0;
+                    pi->second.ruhe = CurrentMs + 3000;
+                    CoopLeadFriedeZahl++;
+                    if (erste && CoopDiagAllow(CoopLeadPeaceBHost, 20))
+                        OthelloCompatLog("[%lld s, %s] Friedensregel: %s laesst %s in Ruhe - so entscheidet dessen PC (P427)",
+                            DiagSeconds(), DiagRole(), n.c_str(), owner.c_str());
+                }
+                else if (r == 2 && pi->second.neuMal < 5) {   // u306 (P470): dort noch nicht da - gleich noch einmal fragen, insgesamt hoechstens 5-mal
+                    pi->second.neu = CurrentMs + 1000;
+                    if (!pi->second.neuMal++ && CoopDiagAllow(CoopLeadPeaceBHost, 20))
+                        OthelloCompatLog("[%lld s, %s] Friedensregel: %s gibt es bei %s noch nicht - gleich noch einmal fragen (P470)", DiagSeconds(),
+                            DiagRole(), n.c_str(), owner.c_str());
+                }
+                else {
+                    pi->second.selbst = CurrentMs + 10000;
+                }
+                return;
+            }
             if (op == "back" && !e.contains("by") && player && !IsLoadingLevel)
                 LeadHostBack(e, id, n);
             return;
@@ -841,6 +1058,8 @@ namespace GOTHIC_ENGINE {
             LeadMineGive(e, n);
         else if (op == "take")
             LeadMineRelease(n, "vom Host zurueckgeholt", false);
+        else if (op == "schau")   // u302 (NB28, P427)
+            LeadMineSchau(e, n);
     }
 
     // Game_Loop (Plugin.cpp), nach dem Senden der eigenen Pakete
@@ -852,8 +1071,10 @@ namespace GOTHIC_ENGINE {
             if (!IsCoopPaused)
                 LeadHostPulse();
         }
-        else if (ClientThread)
+        else if (ClientThread) {
             LeadMinePulse();
+            LeadSchauPuls();   // u302 (NB28, P427)
+        }
     }
 
     // Ladebeginn, Verbindungs-/Host-Ende: alles vergessen (keine Engine-Aufrufe - die Welt kann schon weg sein)
@@ -891,6 +1112,9 @@ namespace GOTHIC_ENGINE {
         CoopLeadRemoteSet.clear();
         CoopLeadMineSet.clear();
         CoopLeadCooldown.clear();
+        CoopLeadPeaceMap.clear();   // u302 (NB28, P427)
+        CoopLeadSchau.clear();
+        CoopLeadPeaceGemeldet.clear();
         CoopKoWatch.npc = NULL;   // v100: K.o.-Wache (unten)
         CoopKoWasDown = false;
     }
@@ -988,6 +1212,8 @@ namespace GOTHIC_ENGINE {
     void CoopLeadReceive(json&, const std::string&) {}
     void CoopLeadPulse() {}
     void CoopLeadWant(oCNpc*, const char*) {}   // u293 (P390)
+    bool CoopLeadFrageMitspieler(oCNpc*, oCNpc*) { return false; }   // u302 (NB28, P427)
+    void CoopLeadOwnHit(oCNpc*, int, float, long long) {}   // u299 (NB19)
     void CoopLeadClear(const char*) {}
     void CoopKoWatchPulse() {}
     void CoopLeadDiag(std::string& out) { out.clear(); }

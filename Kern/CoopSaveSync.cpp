@@ -95,6 +95,13 @@ namespace GOTHIC_ENGINE {
     void CoopHeroGuildBaseReset();
     int CoopHeroGuildMerge(std::vector<std::string>& own, const std::vector<std::string>& host, bool fromWorld, std::string& text);
     int CoopHeroGuildNpcsAgain(const std::vector<std::string>& in);   // u160 (P167)
+    const std::vector<std::string>& CoopModHeroFiles();   // u299 (NB6): Mods\CoopMods.cpp - Dateien des eigenen Helden
+    // u299 (NB7): Mods\CoopMods.cpp - Zusatzwerte je NPC der Mod-DLL (New Balance, 400 Ganzzahlen je NPC-Objekt)
+    int CoopNpcExtraCount();
+    int CoopNpcExtraGet(oCNpc*, int);
+    void CoopNpcExtraSet(oCNpc*, int, int);
+    bool CoopNewGameStartPending(std::string& why);   // u299 (NB8): CoopNewGame.cpp - laeuft das Startgespraech der Mod noch
+    const std::string& CoopModSaveFlag();   // u299 (NB9): Mods/CoopMods.cpp - "saveFlag" des Profils (leer = die Mod nennt nichts)
 
 #if COOP_BUILD(Save)   // u3: bis u2 nur G1 - Freigabe je Engine in CoopCore.cpp
 
@@ -105,6 +112,7 @@ namespace GOTHIC_ENGINE {
         int slot = -1;
         bool take = false;                                    // SAVE_REQ: danach Welt des Absenders uebernehmen
         bool list = false;                                    // LOAD_REQ (v29): bewusst aus der F9-Liste - gewaehlte Welt gilt
+        bool hs = false;                                      // u299 (NB8): LOAD_REQ, der Held aus dem Stand gilt (Spielstart)
         int ask = 0;                                          // LOAD_REQ (v90): 1 Ladewunsch eines Clients, 2 Host hat keine Kopie
         long long stime = 0;                                  // Speicherzeit (Unix-Sekunden); v76 auch in COOPSYNC.TXT
         std::string run;                                      // v93: Durchlauf (JJJJ-MM-TT_hh-mm-ss_Host_Mitspieler), leer = aelter
@@ -132,6 +140,8 @@ namespace GOTHIC_ENGINE {
         int hit[NPC_HITCHANCE_MAX] = {};
         std::vector<std::pair<std::string, int>> hvars;
 #endif
+        bool hasExtra = false;   // u299 (NB7): Zusatzwerte je NPC (New Balance)
+        std::vector<std::pair<int, int>> extra;   // u299 (NB7): Nummer, Wert (nur Werte ungleich 0)
         std::vector<std::string> gstate;   // u150 (P154): Gildenfortschritt (CoopDialogSync.cpp)
         std::vector<CoopHeroItem> items;
         // v22: eigene Lage - sonst steht man nach der Uebernahme dort, wo der Held des anderen stand
@@ -226,6 +236,9 @@ namespace GOTHIC_ENGINE {
     static std::string MenuSaveWaitName;
     static long long MenuSaveWaitSince = 0;
     static bool CoopOwnSaveCall = false;      // u237 (P282): CoopDoSave ruft Write_Savegame - der Haken laesst das durch
+    static bool CoopOwnLoadCall = false;      // u302 (NB29, P428): der Coop laedt selbst - der Haken auf Read_Savegame laesst das durch
+    static unsigned CoopSaveBeginZahl = 0;    // u299 (NB9): so oft hat das Spiel wirklich mit dem Speichern begonnen
+    static long long CoopSaveAbgelehntBis = 0;   // u299 (NB9): bis dahin kein neuer Versuch (die Mod lehnt ab)
     static bool SaveStatePeers();             // u237 (P282): Speicherbereitschaft (unten, bei CoopCheckResult)
     static void SaveStateSend(bool ok, const std::string& why, bool inv = false);
     // u47 (P88): Sicherung vor dem Betreten einer Welt (CoopWorlds.cpp CoopEnterGate) - danach die Weltdatei dieser Welt von dem
@@ -312,6 +325,7 @@ namespace GOTHIC_ENGINE {
     static std::set<std::string> TakePeers;
     static bool CoopHostSyncMenuOnly = false;   // v76: gilt allgemein "nur gezielt" (Hauptmenue, Verbinden, Fortsetzen)
     static bool CoopSyncSaveMenuOnly = false;   // gilt fuer die gerade geschriebene Sicherung (FinishPendingArchive)
+    static bool TakePeersStandHero = false;   // u299 (NB8): Spielstart - der Held aus dem Stand des Hosts gilt
     static long long CoopTakeChatMs = 0;        // v71: Fortschritt im Chat (Uebernahme im Spiel)
 
     // --- v71: Spielstand-Dateien gepackt uebertragen (Windows-Kompression, cabinet.dll ab Windows 8) ---------------------
@@ -1219,6 +1233,11 @@ namespace GOTHIC_ENGINE {
         const bool meta = CoopReadMeta(dir, m);
         if (meta && CoopSidArchived(m))
             return;
+        // u299 (NB9): bei einem neuen Versuch nach einer Ablehnung laege der Stand schon im Archiv - nicht noch einmal
+        static std::map<int, long long> gesichert;
+        const long long stand = CoopFileUnixTime(dir + "SAVEINFO.SAV");
+        if (stand != 0 && gesichert[slot] == stand)
+            return;
         CoopSaveMeta b = meta ? m : CoopSaveMeta();
         b.sid = CoopNewSid("vorher_slot" + std::to_string(slot) + "_");
         b.kind = "vorher";
@@ -1234,6 +1253,8 @@ namespace GOTHIC_ENGINE {
         b.time = CoopNowText("time");
         b.slot = slot;
         const int n = CoopArchiveDir(dir, b.sid, &b, NULL);
+        if (n > 0)
+            gesichert[slot] = stand;   // u299 (NB9)
         SaveSyncLog("Slot %d enthielt einen Stand %s - vorher archiviert als %s (%d Dateien)", slot,
             meta ? ("ohne Archiv (" + m.sid + ")").c_str() : "ohne Kennung", b.sid.c_str(), n);
     }
@@ -1365,6 +1386,14 @@ namespace GOTHIC_ENGINE {
         }
         for (int i = 0; i < COOP_AIV_MAX; i++)
             h.aiv[i] = player->aiscriptvars[i];
+        if (CoopNpcExtraCount() > 0) {   // u299 (NB7): Zusatzwerte des eigenen Helden
+            h.hasExtra = true;
+            for (int nr = 0; nr < CoopNpcExtraCount(); nr++) {
+                const int wert = CoopNpcExtraGet(player, nr);
+                if (wert != 0)
+                    h.extra.push_back({ nr, wert });
+            }
+        }
 #if ENGINE >= Engine_G2
         for (int i = 1; i < NPC_HITCHANCE_MAX; i++)   // u15
             h.hit[i] = player->GetHitChance(i);
@@ -1416,6 +1445,20 @@ namespace GOTHIC_ENGINE {
         for (int i = 0; i < COOP_AIV_MAX; i++) {
             _snprintf(b, sizeof(b), "%d%s", h.aiv[i], i + 1 < COOP_AIV_MAX ? "," : "\n");
             s += b;
+        }
+        if (h.hasExtra) {   // u299 (NB7): Zusatzwerte je NPC; CoopHeroRead liest Zeilen bis 1023 Zeichen
+            size_t anfang = s.size();
+            s += "nx=";
+            for (auto const& e : h.extra) {
+                _snprintf(b, sizeof(b), "%d:%d;", e.first, e.second);
+                if (s.size() - anfang + strlen(b) > 900) {
+                    s += "\n";
+                    anfang = s.size();
+                    s += "nx=";
+                }
+                s += b;
+            }
+            s += "\n";
         }
 #if ENGINE >= Engine_G2
         if (h.hasHit) {   // u15
@@ -1495,6 +1538,18 @@ namespace GOTHIC_ENGINE {
                         h.talValue[t] = va;
                     }
                     s = e + 1;
+                }
+            }
+            else if (k == "nx") {   // u299 (NB7): Zusatzwerte je NPC, mehrere Zeilen moeglich
+                h.hasExtra = true;
+                size_t s2 = 0;
+                while (s2 < v.size()) {
+                    size_t e = v.find(';', s2);
+                    if (e == std::string::npos) e = v.size();
+                    int nr = 0, wert = 0;
+                    if (sscanf(v.substr(s2, e - s2).c_str(), "%d:%d", &nr, &wert) == 2)
+                        h.extra.push_back({ nr, wert });
+                    s2 = e + 1;
                 }
             }
             else if (k == "aiv") {
@@ -1783,7 +1838,13 @@ namespace GOTHIC_ENGINE {
                 oCItem* inInv = player->PutInInv(it);
                 added++;
                 if (e.active && inInv && !inInv->HasFlag(ITM_FLAG_ACTIVE)) {
-                    player->EquipItem(inInv);
+                    // u303 (P453): Runen und Schriftrollen mit Equip. EquipItem (G2A 0x007323C0) setzt bei ihnen nur den Merker "angelegt",
+                    // ins Zauberbuch traegt sie allein Equip ein (0x00739C90 -> oCMag_Book::Register). Nach jedem Beitritt lagen dem Client
+                    // so alle Zauber nicht mehr auf den Tasten, bis er sie ab- und wieder anlegte. Allgemein (G1/G2, Mods)
+                    if (inInv->mainflag & ITM_CAT_RUNE)
+                        player->Equip(inInv);
+                    else
+                        player->EquipItem(inInv);
                     equipped++;
                 }
                 if (!multi && e.active)
@@ -1802,6 +1863,14 @@ namespace GOTHIC_ENGINE {
                 player->SetHitChance(i, h.hit[i]);
         const int hv = CoopHeroVarsApply(h.hvars);
         SaveSyncLog("eigener Held: %s, %d Heldenwerte in Skriptvariablen", h.hasHit ? "Trefferchancen" : "keine Trefferchancen (alter Stand)", hv);
+        // u299 (NB7): Zusatzwerte je NPC - erst hier, das Anlegen einer Waffe schreibt in New Balance Bogen und Armbrust neu
+        if (h.hasExtra && CoopNpcExtraCount() > 0) {
+            for (int nr = 0; nr < CoopNpcExtraCount(); nr++)
+                CoopNpcExtraSet(player, nr, 0);
+            for (auto const& e : h.extra)
+                CoopNpcExtraSet(player, e.first, e.second);
+            SaveSyncLog("eigener Held: %d Zusatzwerte zurueckgesetzt", (int)h.extra.size());
+        }
 #endif
         std::string guildText;
         if (CoopHeroGuildApply(h.gstate, guildText) >= 0)   // u150 (P154)
@@ -1868,6 +1937,109 @@ namespace GOTHIC_ENGINE {
         return false;
     }
 
+    bool CoopNbActive();   // Mods/ModNewBalance.cpp
+
+    // u299 (NB20): New Balance prueft beim Speichern mehr als seinen Merker (Binaercode der Hotfix-Fassung 15.10., 0x1023CCE0): eine Kamera, in
+    // der sich der Held nicht bewegen darf, Zwischensequenz, Arenakampf, Arbeit an einem Geraet (Esse, Amboss ...). Ohne diese Abfragen
+    // versuchte es der Coop alle 5 s, und jedes Mal erschien die Meldung der Mod. 0 = nichts davon
+    static int CoopModSperreSonst() {
+        static const char* const namen[3] = { "BHEROISINCUTSCENE", "RX_ARENABATTLESTARTED", "PLAYER_MOBSI_PRODUCTION" };
+        if (!parser || !CoopNbActive())
+            return 0;
+        for (int i = 0; i < 3; i++) {
+            zCPar_Symbol* s = parser->GetSymbol(zSTRING(namen[i]));
+            int v = 0;
+            if (s)
+                s->GetValue(v, 0);
+            if (v != 0)
+                return i + 1;
+        }
+        zCAICamera* cam = zCAICamera::GetCurrent();
+        return cam && !cam->playerIsMovable ? 4 : 0;
+    }
+
+    // u299 (NB9): verbietet die Mod das Speichern gerade? New Balance ersetzt CGameManager::Write_Savegame und lehnt ab (nur Meldung,
+    // kein Speichern) bei gezogener Waffe, im Kampf, bei einem Boss und an manchen Orten; der Merker "saveFlag" ist dann 0. Ohne
+    // "saveFlag" im Profil (Spiele ohne diese Mod) gilt hier nichts.
+    static bool CoopModSperrtSpeichern() {
+        const std::string& flag = CoopModSaveFlag();
+        if (flag.empty() || !parser)
+            return false;
+        zCPar_Symbol* sym = parser->GetSymbol(zSTRING(flag.c_str()));
+        if (!sym)
+            return false;
+        int v = 0;
+        sym->GetValue(v, 0);
+        return v == 0 || CoopModSperreSonst() != 0;   // u299 (NB20)
+    }
+
+    // u299 (NB17): warum die Mod gerade ablehnt - fuer Meldung, Log und Coop-Test. New Balance: Skript RX_CheckCanSavePlace (jede Sekunde) und
+    // PERFRAME; oHERO_STATUS_THR/FGT heisst Gegner in der Naehe bzw. Kampf
+    // u299 (NB19): Der Merker steht bis zu einer Sekunde laenger auf "nein" als sein Grund (RX_CheckCanSavePlace laeuft nur jede Sekunde). Darum
+    // merkt sich der Coop, wann zuletzt eine Waffe gezogen bzw. ein Gegner da war - sonst hiess es "dieser Ort", obwohl gerade noch einer angriff
+    static long long CoopModWaffeMs = 0, CoopModGegnerMs = 0;
+
+    static void CoopModSpeicherPuls() {
+        static long long naechstes = 0;
+        static bool bedroht = false;
+        if (CurrentMs < naechstes || !player || !ogame || !parser || IsLoadingLevel || CoopModSaveFlag().empty())
+            return;
+        naechstes = CurrentMs + 100;
+        if (player->GetWeaponMode() != NPC_WEAPON_NONE)
+            CoopModWaffeMs = CurrentMs;
+        const bool jetzt = ogame->GetHeroStatus() != oHERO_STATUS_STD;
+        if (jetzt)
+            CoopModGegnerMs = CurrentMs;
+        static CoopDiagBudget budget = { 0, 0 };
+        if (jetzt && !bedroht && CoopDiagAllow(budget, 8)) {   // wer bedroht den Helden? (2. Lauf: das Speichern war im Sekundentakt gesperrt)
+            std::string wer;
+            for (auto* l = CoopWorldNpcListFirst(ogame->GetGameWorld()); l && wer.size() < 200; l = l->next) {
+                oCNpc* n = l->data;
+                if (!n || n == player || n->enemy != player || n->IsDead())
+                    continue;
+                const float d = (n->GetPositionWorld() - player->GetPositionWorld()).LengthApprox();
+                if (d < 3000.f)
+                    wer += (wer.empty() ? "" : ", ") + std::string(n->GetInstanceName().ToChar()) + " (" + n->state.curState.name.ToChar() + ", " +
+                        std::to_string((int)(d / 100.f)) + " m)";
+            }
+            SaveSyncLog("Held bedroht (Status %d), die Mod sperrt solange das Speichern: %s (NB19)", (int)ogame->GetHeroStatus(),
+                wer.empty() ? "kein NPC bis 30 m hat ihn als Gegner" : wer.c_str());
+        }
+        bedroht = jetzt;
+    }
+
+    static std::string CoopModSpeicherGrund() {
+        auto an = [](const char* name) {
+            zCPar_Symbol* s = parser->GetSymbol(zSTRING(name));
+            int v = 0;
+            if (s)
+                s->GetValue(v, 0);
+            return v != 0;
+        };
+        if (an("RX_SAVEGAMEBROKEN"))
+            return CoopTr("Spielstand aus einer anderen Fassung der Mod", "savegame from another version of the mod");
+        if (an("RX_BOSSSAVEBLOCKCOMMON"))
+            return CoopTr("Bosskampf", "boss fight");
+        switch (CoopModSperreSonst()) {   // u299 (NB20)
+        case 1: case 4: return CoopTr("Zwischensequenz", "cutscene");
+        case 2: return CoopTr("Arenakampf", "arena fight");
+        case 3: return CoopTr("der Held arbeitet gerade an einem Ger" "\xE4" "t", "the hero is working at a station");
+        }
+        if ((player && player->GetWeaponMode() != NPC_WEAPON_NONE) || CurrentMs - CoopModWaffeMs < 2500)
+            return CoopTr("Waffe gezogen", "weapon drawn");
+        if ((ogame && ogame->GetHeroStatus() != oHERO_STATUS_STD) || CurrentMs - CoopModGegnerMs < 2500)
+            return CoopTr("Gegner in der N" "\xE4" "he", "enemies nearby");
+        return CoopTr("dieser Ort", "this place");
+    }
+
+    // u299 (NB17): fuer den Coop-Test (CoopSelfTest.cpp) - er wartet damit auf die Erlaubnis der Mod
+    bool CoopSaveSyncModVerbietet(std::string& why) {
+        if (!CoopModSperrtSpeichern())
+            return false;
+        why = CoopModSpeicherGrund();
+        return true;
+    }
+
     static bool CoopCanSaveNow(std::string& why, bool invOk = false) {
         if (IsLoadingLevel || IsSavingGame) { why = CoopTr("Laden/Speichern l" "\xE4" "uft", "loading/saving"); return false; }
         if (!player || !ogame->savegameManager) { why = CoopTr("kein Held", "no hero"); return false; }
@@ -1880,18 +2052,45 @@ namespace GOTHIC_ENGINE {
         if (player->inventory2.IsOpen() && !invZu) { why = CoopTr("Inventar offen", "inventory open"); return false; }
         const int bs = player->GetBodyState();
         if (bs > BS_SPRINT && !(invZu && bs == BS_INVENTORY)) { why = CoopTr("Held besch" "\xE4" "ftigt (K" "\xF6" "rperzustand ", "hero busy (body state ") + std::to_string(bs) + ")"; return false; }
+        // u299 (NB9): die Mod lehnt das Speichern ab - erst nach 5 s wieder versuchen
+        if (CurrentMs < CoopSaveAbgelehntBis) { why = CoopTr("das Spiel lehnt das Speichern gerade ab", "the game refuses to save right now"); return false; }
+        // u299 (NB9): Merker der Mod - bei offenem Inventar zaehlt er nicht (die Mod setzt ihn dann immer auf 0; der Coop schliesst das
+        // Inventar und fragt danach neu)
+        if (!invZu && CoopModSperrtSpeichern()) {
+            why = std::string(CoopTr("die Mod erlaubt gerade kein Speichern: ", "the mod does not allow saving now: ")) + CoopModSpeicherGrund();   // u299 (NB17)
+            return false;
+        }
+        // u299 (NB9): mit gezogener Waffe lehnt die Mod immer ab und zeigt jedes Mal ihre Meldung - so kommt es gar nicht erst zum Versuch
+        if (!CoopModSaveFlag().empty() && player->GetWeaponMode() != NPC_WEAPON_NONE) { why = CoopTr("Waffe gezogen", "weapon drawn"); return false; }
         if (CoopSzeneSperrt(why))   // u243 (P290)
             return false;
         return true;
     }
 
-    static void CoopDoSave(int slot, const std::string& name) {
+    // Rueckgabe (u299 (NB9)): false, wenn die Mod das Speichern abgelehnt hat (kein Game_SaveBegin, der Slot bleibt wie er war)
+    static bool CoopDoSave(int slot, const std::string& name) {
         oCSavegameInfo* info = ogame->savegameManager->GetSavegame(slot);
+        const std::string altName = info ? std::string(info->m_Name.ToChar()) : std::string();   // u299 (NB9): alter Name, falls abgelehnt
         if (info)
             info->m_Name = zSTRING(name.c_str());
+        const unsigned beginZahl = CoopSaveBeginZahl;   // u299 (NB9)
         CoopOwnSaveCall = true;   // u237 (P282): GT speichert selbst (geprueft bzw. Mitspeichern) - der Haken auf Write_Savegame laesst es durch
         gameMan->Write_Savegame(slot);
         CoopOwnSaveCall = false;
+        if (CoopModSaveFlag().empty() || CoopSaveBeginZahl != beginZahl)
+            return true;   // keine Mod mit Merker, oder das Spiel hat wirklich gespeichert
+        if (info)
+            info->m_Name = zSTRING(altName.c_str());   // u299 (NB9): abgelehnt - den alten Namen zurueck
+        // u299 (NB20): die Mod zeigt bei jedem Versuch ihre Meldung - nach mehreren Ablehnungen seltener versuchen (5, 10, 20, hoechstens 30 s)
+        static int mal = 0;
+        static long long zuletzt = 0;
+        mal = zuletzt && CurrentMs - zuletzt < 60000 ? mal + 1 : 1;
+        zuletzt = CurrentMs;
+        CoopSaveAbgelehntBis = CurrentMs + (mal <= 1 ? 5000 : mal == 2 ? 10000 : mal == 3 ? 20000 : 30000);
+        static CoopDiagBudget budget = { 0, 0 };
+        if (CoopDiagAllow(budget, 20))
+            SaveSyncLog("Slot %d: die Mod hat das Speichern abgelehnt - neuer Versuch spaeter", slot);
+        return false;
     }
 
     // v40: im Hauptmenue nicht direkt laden - CoopLobbyLoadFromMenu (CoopMenuLobby.cpp) laesst das Menue mit
@@ -2032,10 +2231,13 @@ namespace GOTHIC_ENGINE {
     // halb geladene Welt weiterlaufen - danach kam kein Bild mehr, der Client stand 13 min, bis der Runner ihn beendete. Ein
     // abgebrochenes Laden ist nicht zu retten (Welt, Archiv und Skriptstapel halb): melden und Gothic beenden statt stehen bleiben.
     void CoopReadSavegameOrExit(int slot, void (*onFail)(const std::string&)) {
+        CoopOwnLoadCall = true;   // u302 (NB29, P428)
         try {
             gameMan->Read_Savegame(slot);
+            CoopOwnLoadCall = false;
         }
         catch (...) {
+            CoopOwnLoadCall = false;
             const std::string why = "Fehler mitten im Laden von Slot " + std::to_string(slot) + " - die Welt ist nur halb geladen";
             CoopErrorLog("Laden", why.c_str(), PluginState.c_str());
             if (CoopErrorSaveDetails())
@@ -2104,6 +2306,8 @@ namespace GOTHIC_ENGINE {
             j["take"] = 1;
         if (m.list)
             j["list"] = 1;
+        if (m.hs)   // u299 (NB8)
+            j["hs"] = 1;
         if (m.ask)
             j["ask"] = m.ask;   // v90
         if (m.stime > 0)
@@ -2497,6 +2701,7 @@ namespace GOTHIC_ENGINE {
     // noch einmal; eine Antwort, die vor dem eigenen Archiv kommt, wartet darauf (DeferredAcks - sonst holte BkEnqueue den Stand
     // des Partners nicht als Sicherung). Allgemein.
     void CoopSaveSyncOnSaveBegin() {
+        CoopSaveBeginZahl++;   // u299 (NB9): vor allen Abfragen zaehlen - so weiss CoopDoSave, ob wirklich gespeichert wurde
         EarlySid.clear();
         EarlySlot = -1;
         const int slot = UnionCore::SaveLoadGameInfo.slotID;
@@ -2829,7 +3034,7 @@ namespace GOTHIC_ENGINE {
     // v76: srcpc = PC der Welt, mh = Manifest-Pruefsumme laut Auftrag, targeted = Auftrag nur fuer mich (Verbinden, Fortsetzen,
     // Hauptmenue) - dann gilt der beim Pausenbeginn/Abbruch gemerkte Held (Variante b), und danach wird die eigene Kopie gespeichert.
     static void StartTakeJob(const std::string& sid, const std::string& src, const std::string& srcpc, const std::string& mh, int slot,
-        const std::string& name, bool backupWanted, bool targeted) {
+        const std::string& name, bool backupWanted, bool targeted, bool standHero = false) {   // u299 (NB8): standHero - der Held aus dem Stand gilt
         TakeJob = CoopTakeJob();
         CoopTakeError.clear();
         TakeJob.active = true;
@@ -2849,7 +3054,10 @@ namespace GOTHIC_ENGINE {
         const std::string own = CoopOwnCopyDir(sid);
         long long diff = -1;
         std::string nearDir;
-        if (targeted && DivergedHero.valid) {
+        if (standHero) {   // u299 (NB8): Spielstart - kein eigener Held, der Held aus dem Stand des Hosts gilt
+            SaveSyncLog("Uebernahme %s von %s: Spielstart - der Held aus dem Stand des Hosts gilt", sid.c_str(), src.c_str());
+        }
+        else if (targeted && DivergedHero.valid) {
             TakeJob.hero = DivergedHero;
             SaveSyncLog("Uebernahme %s von %s: eigener Held vom %s (Stufe %d, %u Gegenstaende)", sid.c_str(), src.c_str(), DivergedWhy.c_str(),
                 DivergedHero.level, (unsigned)DivergedHero.items.size());
@@ -2873,7 +3081,10 @@ namespace GOTHIC_ENGINE {
             TakeJob.heroNow = true;
             SaveSyncLog("Uebernahme %s von %s: eigener Held = aktueller Stand", sid.c_str(), src.c_str());
         }
-        ChatLog(string::Combine(CoopTr("\xDC" "bernehme den Stand von %s - eigener Held bleibt erhalten.", "Taking over %s's state - your own hero is kept."), string(src.c_str())));
+        if (standHero)   // u299 (NB8)
+            ChatLog(CoopTr("Der Start des Hosts wird \xFC" "bernommen.", "Taking over the host's start."));
+        else
+            ChatLog(string::Combine(CoopTr("\xDC" "bernehme den Stand von %s - eigener Held bleibt erhalten.", "Taking over %s's state - your own hero is kept."), string(src.c_str())));
     }
 
     static void TakeJobLoad() {
@@ -2894,10 +3105,24 @@ namespace GOTHIC_ENGINE {
         if (CoopHeroRead(from, srcHero) && CoopHeroGuildMerge(TakeJob.hero.gstate, srcHero.gstate, TakeJob.heroNow && player, guildText) > 0)
             SaveSyncLog("Uebernahme %s: Gildenfortschritt von %s, bei dem ich nicht dabei war: %s", TakeJob.sid.c_str(), TakeJob.src.c_str(), guildText.c_str());
         // v76 (S4): Slot sicher ersetzen und pruefen; Schnellleiste, Kennung und Held kommen vor dem Tausch dazu
+        // u299 (NB6): Ordner der eigenen Sicherung - ohne eigene Kopie zu dieser Kennung der gerade gesicherte Stand
+        std::string eigene = own;
+        if (eigene.empty() && TakeJob.hero.valid) {
+            long long abstand = 0;
+            eigene = CoopNearestOwnHeroDir(CoopUnixNow(), abstand);
+        }
+        int eigeneHeroFiles = 0;   // u299 (NB6)
         std::string why;
         const int n = CoopSlotReplace(slot, from, [&](const std::string& d) {
             if (!own.empty() && CoopFileExists(own + "HOTBARINSTANCES.SAV"))   // eigene Schnellleiste passt zum eigenen Inventar
                 CopyFileA((own + "HOTBARINSTANCES.SAV").c_str(), (d + "HOTBARINSTANCES.SAV").c_str(), FALSE);
+            if (!eigene.empty()) {   // u299 (NB6): weitere Dateien des eigenen Helden (Schnellleisten der Mod)
+                for (const std::string& f : CoopModHeroFiles())
+                    if (CoopFileExists(eigene + f)) {
+                        CopyFileA((eigene + f).c_str(), (d + f).c_str(), FALSE);
+                        eigeneHeroFiles++;
+                    }
+            }
             CoopWriteMeta(d, m);
             CoopHero stored = TakeJob.hero;
             if (!stored.exact)
@@ -2909,6 +3134,9 @@ namespace GOTHIC_ENGINE {
             return;
         }
         SaveSyncLog("Uebernahme %s: Welt von %s in Slot %d (%d Dateien, geprueft), lade", TakeJob.sid.c_str(), TakeJob.src.c_str(), slot, n);
+        if (eigeneHeroFiles > 0)   // u299 (NB6)
+            SaveSyncLog("Uebernahme %s: %d Dateien des eigenen Helden (Schnellleisten) aus %s", TakeJob.sid.c_str(), eigeneHeroFiles,
+                eigene.c_str());
         PendingHeroApply = true;
         PendingHeroSetMs = GetCurrentMs();
         PendingHero = TakeJob.hero;
@@ -2939,9 +3167,11 @@ namespace GOTHIC_ENGINE {
                     const int slot = CoopNextReservedSlot();
                     CoopBackupForeignSlot(slot);
                     CoopBackupSavePending = true;
-                    CoopDoSave(slot, "Coop Sicherung " + CoopNowText("time"));
+                    if (CoopDoSave(slot, "Coop Sicherung " + CoopNowText("time")))   // u299 (NB9)
+                        SaveSyncLog("vor der Uebernahme den aktuellen Stand gesichert (Slot %d)", slot);
+                    else
+                        SaveSyncLog("Sicherung vor der Uebernahme nicht moeglich (%s) - uebersprungen", "von der Mod abgelehnt");
                     CoopBackupSavePending = false;
-                    SaveSyncLog("vor der Uebernahme den aktuellen Stand gesichert (Slot %d)", slot);
                 }
                 else
                     SaveSyncLog("Sicherung vor der Uebernahme nicht moeglich (%s) - uebersprungen", why.c_str());
@@ -3215,6 +3445,113 @@ namespace GOTHIC_ENGINE {
         Ivk_CGameManager_Write_Savegame_Coop(_this, slot);
     }
 
+    // u302 (NB29, P428): New Balance bringt SaveBoost mit - F9 laedt den neuesten Schnellspielstand ohne Rueckfrage, und im Coop gibt der Ladende
+    // die Welt fuer beide vor (CoopSaveSyncOnLoadBegin). Ein versehentliches F9 warf also beide zurueck, ein Stand aus dem Einzelspiel brachte
+    // beiden eine fremde Welt. Darum laedt die Taste im laufenden Coop nur einen gemeinsamen Stand und erst beim zweiten Druck. Laden im Menue
+    // und durch den Coop selbst bleibt, wie es ist
+    static int SchnellladeSlot = -1;
+    static long long SchnellladeMs = 0;
+    static int SchnellladeTestTaste = 0;             // Testschritt: tut so, als waere die Taste gedrueckt
+    static unsigned long SchnellladeAbgelehnt = 0;
+
+    static int SchnellladeTaste() {   // Nummer der F-Taste von SaveBoost, wenn sie gerade gedrueckt ist, sonst 0
+        if (SchnellladeTestTaste)
+            return SchnellladeTestTaste;
+        if (!zoptions || !GetModuleHandleA("SAVEBOOST.DLL") || !zoptions->ReadInt("SAVEBOOST", "keys", 1))
+            return 0;
+        const int n = zoptions->ReadInt("SAVEBOOST", "keyLoad", 9);
+        if (n < 1 || n > 12)
+            return 0;
+        // SaveBoost laedt beim Tastenereignis der Engine (gehalten zaehlt dort einmal) - deren Tastenstand gilt noch, wenn die Taste gerade
+        // wieder losgelassen ist
+        const int dik = n <= 10 ? KEY_F1 + n - 1 : KEY_F11 + n - 11;
+        return (GetAsyncKeyState(VK_F1 + n - 1) & 0x8000) || (zinput && zinput->KeyPressed(dik)) ? n : 0;
+    }
+
+    static int SchnellladeUrteil(int slot, long long jetzt) {   // 0 = laden, 1 = erst nachfragen, 2 = kein gemeinsamer Stand
+        if (!SaveSyncAktiv() || CoopSyncSuspended() || !SaveStatePeers())
+            return 0;
+        CoopSaveMeta m;
+        if (!CoopReadMeta(CoopSlotDir(slot), m) || m.sid.empty() || (!CoopCurrentRun.empty() && CoopSlotRun(slot) != CoopCurrentRun))
+            return 2;
+        if (slot == SchnellladeSlot && jetzt >= SchnellladeMs + 500 && jetzt <= SchnellladeMs + 10000) {
+            SchnellladeSlot = -1;
+            return 0;
+        }
+        if (slot != SchnellladeSlot || jetzt > SchnellladeMs + 10000) {   // sonst zaehlt die Zeit ab dem ersten Druck weiter
+            SchnellladeSlot = slot;
+            SchnellladeMs = jetzt;
+        }
+        return 1;
+    }
+
+    int CoopSchnellladeProbe(int slot, long long jetzt) {   // Testschritt: nur das Urteil; Slot unter 0 vergisst den ersten Druck
+        if (slot < 0) {
+            SchnellladeSlot = -1;
+            return 0;
+        }
+        return SchnellladeUrteil(slot, jetzt);
+    }
+
+#if ENGINE == Engine_G2A
+    void __fastcall CGameManager_Read_Savegame_Coop(CGameManager* _this, void* vtable, int slot);
+    CInvoke<void(__thiscall*)(CGameManager*, int)> Ivk_CGameManager_Read_Savegame_Coop(CoopAddr::CGameManager_Read_Savegame,
+        &CGameManager_Read_Savegame_Coop, COOP_IVK(Save));
+    void __fastcall CGameManager_Read_Savegame_Coop(CGameManager* _this, void* vtable, int slot) {
+        int taste = 0, urteil = 0;
+        CoopSaveMeta m;
+        std::string name;
+        if (!CoopOwnLoadCall) {
+            try {
+                taste = SchnellladeTaste();
+                urteil = taste ? SchnellladeUrteil(slot, GetCurrentMs()) : 0;
+                if (urteil) {
+                    CoopReadMeta(CoopSlotDir(slot), m);
+                    name = m.name.empty() ? CoopSlotName(slot) : m.name;
+                }
+            }
+            catch (...) {
+                urteil = 0;
+            }
+        }
+        if (!urteil) {
+            Ivk_CGameManager_Read_Savegame_Coop(_this, slot);
+            return;
+        }
+        SchnellladeAbgelehnt++;
+        if (name.size() > 30)
+            name = name.substr(0, 30) + "...";
+        const zCOLOR farbe(255, 200, 80, 255);
+        if (urteil == 1)
+            ChatLog(string((std::string(CoopTr("Schnellladen gilt f\xFCr euch beide: ", "Quick load is for both of you: ")) + name + CoopTr(". Noch einmal F", ". Press F") +
+                std::to_string(taste) + CoopTr(" l\xE4" "dt.", " again to load.")).c_str()), farbe);
+        else {
+            ChatLog(string(CoopTr("Der letzte Schnellspielstand geh\xF6rt nicht zu eurem Coop und wird nicht geladen.",
+                "The last quick save is not part of your co-op game and will not be loaded.")), farbe);
+            ChatLog(string(CoopTr("Gemeinsame St\xE4nde: Esc > Spielstand w\xE4hlen.", "Shared saves: Esc > Choose save.")), farbe);
+        }
+        SaveSyncLog("Schnellladen mit F%d: Slot %d (%s, Kennung %s) %s (P428)", taste, slot, name.c_str(), m.sid.empty() ? "KEINE" : m.sid.c_str(),
+            urteil == 1 ? "wartet auf den zweiten Druck" : "abgelehnt - kein gemeinsamer Stand");
+    }
+
+    // Testschritt: ein Ladeaufruf durch die ganze Hakenkette (SaveBoost liegt davor) wie bei F9. Der erste Druck wird immer abgelehnt, geladen
+    // wird also nichts. 1 = abgelehnt, 0 = nicht, -1 = nicht pruefbar
+    int CoopSchnellladeEcht(int slot) {
+        SchnellladeSlot = -1;
+        if (!gameMan || COOP_IVK(Save) == IVK_DISABLED || SchnellladeUrteil(slot, GetCurrentMs()) != 1)
+            return -1;
+        SchnellladeSlot = -1;
+        const unsigned long vorher = SchnellladeAbgelehnt;
+        SchnellladeTestTaste = 9;
+        gameMan->Read_Savegame(slot);
+        SchnellladeTestTaste = 0;
+        SchnellladeSlot = -1;
+        return SchnellladeAbgelehnt == vorher + 1 ? 1 : 0;
+    }
+#else
+    int CoopSchnellladeEcht(int) { return -1; }
+#endif
+
     bool CoopSaveSyncHandles(int type) {
         return (type >= SYNC_SAVE_REQ && type <= SYNC_STATE_REQ) || type == SYNC_SAVE_CHECK || type == SYNC_SAVE_READY;
     }
@@ -3230,6 +3567,7 @@ namespace GOTHIC_ENGINE {
         m.slot = e.contains("slot") && e.at("slot").is_number() ? e.at("slot").get<int>() : -1;
         m.take = e.contains("take") && e.at("take").is_number() && e.at("take").get<int>() != 0;
         m.list = e.contains("list") && e.at("list").is_number() && e.at("list").get<int>() != 0;
+        m.hs = e.contains("hs") && e.at("hs").is_number() && e.at("hs").get<int>() != 0;   // u299 (NB8)
         m.ask = e.contains("ask") && e.at("ask").is_number() ? e.at("ask").get<int>() : 0;   // v90
         m.stime = e.contains("stime") && e.at("stime").is_number() ? e.at("stime").get<long long>() : 0;
         m.srcpc = e.contains("srcpc") && e.at("srcpc").is_string() ? e.at("srcpc").get<std::string>() : std::string();   // v76
@@ -4482,12 +4820,115 @@ namespace GOTHIC_ENGINE {
 
     // --- Ablauf je Frame -------------------------------------------------------------------------
 
+    // u299 (NB19): SaveBoost (New Balance) haelt das Spiel beim Speichern nur kurz an und schreibt den Stand danach im Hintergrund fertig (2. Lauf
+    // zu zweit: 0,15 s angehalten, fertig nach 0,25 bis 0,6 s). Der Coop archivierte schon im naechsten Bild - mitten hinein: etwa jede vierte
+    // Sicherung schlug fehl ("weicht ab"), damit fehlte der Stand des Partners beim Betreten seiner Welt, und COOPINFO.TXT konnte verloren
+    // gehen. SaveBoost hat selbst eine Wartestelle, die seine Haken auf Laden, Speichern und Beenden rufen: void __cdecl (const char* wofuer).
+    // Gesucht ueber ihren Protokolltext statt ueber eine feste Adresse, damit auch eine neuere Fassung der DLL passt.
+    typedef void(__cdecl* CoopSbWarteFn)(const char*);
+
+    static const BYTE* CoopSbSuche(const BYTE* von, const BYTE* bis, const BYTE* was, size_t n) {
+        for (; von + n <= bis; von++)
+            if (*von == *was && !memcmp(von, was, n))
+                return von;
+        return NULL;
+    }
+
+    static CoopSbWarteFn CoopSbWarteStelle(HMODULE modul) {
+        static const char text[] = "barrier %s: waited %.1f ms for background saving";
+        const BYTE* b = (const BYTE*)modul;
+        const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)(b + ((const IMAGE_DOS_HEADER*)b)->e_lfanew);
+        const IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(nt);
+        const BYTE *code = NULL, *codeEnde = NULL, *t = NULL;
+        for (WORD i = 0; i < nt->FileHeader.NumberOfSections; i++) {
+            const BYTE* v = b + s[i].VirtualAddress;
+            const BYTE* e = v + s[i].Misc.VirtualSize;
+            if (s[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) {
+                if (!code) {
+                    code = v;
+                    codeEnde = e;
+                }
+            }
+            else if (!t)
+                t = CoopSbSuche(v, e, (const BYTE*)text, sizeof(text));
+        }
+        if (!code || !t)
+            return NULL;
+        BYTE push[5] = { 0x68 };
+        memcpy(push + 1, &t, 4);
+        const BYTE* stelle = CoopSbSuche(code, codeEnde, push, 5);
+        static const BYTE anfang[] = { 0xCC, 0x55, 0x8B, 0xEC };   // Fuellbyte, dann push ebp / mov ebp,esp
+        for (const BYTE* p = stelle; p && p > code && stelle - p < 0x800; p--)
+            if (!memcmp(p - 1, anfang, sizeof(anfang)))
+                return (CoopSbWarteFn)p;
+        return NULL;
+    }
+
+    // Stand eines Ordners (Zahl, Groessen, Zeiten) - Rueckfall ohne Wartestelle: warten, bis sich nichts mehr tut
+    static unsigned long long CoopSlotAbdruck(const std::string& dir) {
+        unsigned long long a = 0;
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA((dir + "*").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE)
+            return a;
+        do
+            a = a * 31 + fd.nFileSizeLow + fd.ftLastWriteTime.dwLowDateTime;
+        while (FindNextFileA(h, &fd));
+        FindClose(h);
+        return a;
+    }
+
+    static void CoopSaveBoostWarten(const std::string& dir) {
+        static HMODULE modul = NULL;
+        static CoopSbWarteFn stelle = NULL;
+        HMODULE jetzt = GetModuleHandleA("SAVEBOOST.DLL");
+        if (!jetzt)
+            return;
+        if (jetzt != modul) {
+            modul = jetzt;
+            try {
+                stelle = CoopSbWarteStelle(jetzt);
+            }
+            catch (...) {
+                stelle = NULL;
+            }
+            if (stelle)
+                SaveSyncLog("SaveBoost erkannt: vor dem Sichern wartet der Coop, bis es im Hintergrund fertig ist (SAVEBOOST.DLL+%X, NB19)",
+                    (unsigned)((const BYTE*)stelle - (const BYTE*)jetzt));
+            else
+                SaveSyncLog("SaveBoost erkannt, seine Wartestelle nicht gefunden - der Coop wartet, bis sich im Slot nichts mehr tut (NB19)");
+        }
+        const DWORD von = GetTickCount();
+        if (stelle) {
+            try {
+                stelle("GothicCoop");
+            }
+            catch (...) {
+                stelle = NULL;
+                SaveSyncLog("SaveBoost: Fehler in seiner Wartestelle abgefangen - ab jetzt ohne sie (NB19)");
+            }
+        }
+        if (!stelle) {
+            unsigned long long alt = CoopSlotAbdruck(dir);
+            for (int ruhig = 0; ruhig < 6 && GetTickCount() - von < 5000;) {
+                Sleep(100);
+                const unsigned long long neu = CoopSlotAbdruck(dir);
+                ruhig = neu == alt ? ruhig + 1 : 0;
+                alt = neu;
+            }
+        }
+        static CoopDiagBudget budget = { 0, 0 };
+        if (CoopDiagAllow(budget, 20))
+            SaveSyncLog("SaveBoost: %u ms auf den fertigen Spielstand gewartet (NB19)", (unsigned)(GetTickCount() - von));
+    }
+
     static void FinishPendingArchive() {
         if (PendingArchiveSlot < 0 || CurrentMs <= PendingArchiveMs)
             return;
         const int slot = PendingArchiveSlot;
         PendingArchiveSlot = -999;
         const std::string dir = CoopSlotDir(slot);
+        CoopSaveBoostWarten(dir);   // u299 (NB19)
         CoopSaveMeta m;
         m.sid = PendingArchiveSid;
         m.kind = PendingArchiveKind;
@@ -4545,11 +4986,13 @@ namespace GOTHIC_ENGINE {
                 if (n > 0) {
                     CoopSaveMeta l = m;
                     l.take = false;   // stime: Speicherzeit (fuer den zeitlich naechsten eigenen Helden beim Client im Hauptmenue)
+                    l.hs = TakePeersStandHero;   // u299 (NB8): Spielstart - der Held aus dem Stand gilt
                     for (const std::string& p : TakePeers) {
                         SendMetaReq(SYNC_LOAD_REQ, l, p);
                         SaveSyncLog("%s: Ladeauftrag fuer %s (Slot %d) geschickt", p.c_str(), m.sid.c_str(), slot);
                     }
                     TakePeers.clear();
+                    TakePeersStandHero = false;   // u299 (NB8)
                 }
                 else {   // Archiv fehlgeschlagen - in einer Minute noch einmal, die Clients warten weiter
                     CoopHostSyncPending = true;
@@ -4601,8 +5044,8 @@ namespace GOTHIC_ENGINE {
         {
             const CoopSaveMeta& q = RemoteLoad;
             const std::string pc = !q.srcpc.empty() ? q.srcpc : q.bypc;
-            if (!q.sid.empty() && !CoopMetaMine(q) && !pc.empty() && pc != CoopMyPc() && !(RemoteLoadTargeted && DivergedHero.valid) &&
-                CoopOwnCopyDir(q.sid).empty()) {
+            if (!q.sid.empty() && !CoopMetaMine(q) && !pc.empty() && pc != CoopMyPc() && !q.hs &&   // u299 (NB8): Spielstart - der Stand des Hosts gilt
+                !(RemoteLoadTargeted && DivergedHero.valid) && CoopOwnCopyDir(q.sid).empty()) {
                 if (RemoteLoadRestoreSid != q.sid) {
                     RemoteLoadRestoreSid = q.sid;
                     RemoteLoadRestoreUntil = CurrentMs + 150000;
@@ -4650,7 +5093,7 @@ namespace GOTHIC_ENGINE {
             }
             else {
                 // v19: Welt des Ladenden uebernehmen, eigenen Helden behalten (v40: im Hauptmenue gibt es nichts zu sichern)
-                StartTakeJob(r.sid, r.src, r.srcpc, r.mh, r.slot, r.name, player != NULL, targeted);
+                StartTakeJob(r.sid, r.src, r.srcpc, r.mh, r.slot, r.name, player != NULL && !r.hs, targeted, r.hs);   // u299 (NB8)
                 return;
             }
         }
@@ -4750,8 +5193,10 @@ namespace GOTHIC_ENGINE {
         CoopActiveRemoteRun = RemoteSave.run;   // v93: Mitspeichern gehoert zum Durchlauf des Ausloesers
         if (!RemoteSave.run.empty())
             CoopRunSet(RemoteSave.run, "Mitspeichern");
-        CoopDoSave(RemoteSave.slot, RemoteSave.name.empty() ? "Coop " + RemoteSave.time : RemoteSave.name);
+        const bool gespeichert = CoopDoSave(RemoteSave.slot, RemoteSave.name.empty() ? "Coop " + RemoteSave.time : RemoteSave.name);
         CoopActiveRemoteSid.clear();
+        if (!gespeichert)   // u299 (NB9): die Mod lehnt ab - der Auftrag bleibt der naechste
+            RemoteSaveQueue.push_front(RemoteSave);
     }
 
     // --- v76: Pause, Fortsetzen, Stoerung, Abbruch (Variante b) ------------------------------------------------------------
@@ -4884,7 +5329,11 @@ namespace GOTHIC_ENGINE {
         CoopActiveRemoteBy = PostTakeBy;
         CoopActiveRemoteByPc = PostTakeByPc;
         CoopActiveRemoteRun = CoopCurrentRun;   // v93: Durchlauf des uebernommenen Stands (aus dem Ladeauftrag)
-        CoopDoSave(PostTakeSlot, PostTakeName);
+        if (!CoopDoSave(PostTakeSlot, PostTakeName)) {   // u299 (NB9): die Mod lehnt ab - spaeter erneut
+            CoopActiveRemoteSid.clear();
+            PostTakeSid = sid;
+            return;
+        }
         CoopActiveRemoteSid.clear();
         SaveSyncLog("nach der Uebernahme gespeichert: eigene Kopie von %s in Slot %d (Host-Welt, eigener Held)", sid.c_str(), PostTakeSlot);
     }
@@ -4905,7 +5354,11 @@ namespace GOTHIC_ENGINE {
         const int slot = CoopNextReservedSlot();
         CoopBackupForeignSlot(slot);
         CoopSavingKind = kind;
-        CoopDoSave(slot, std::string(!strcmp(kind, "pause") ? "Coop Pause " : "Coop Abbruch ") + CoopNowText("time"));
+        if (!CoopDoSave(slot, std::string(!strcmp(kind, "pause") ? "Coop Pause " : "Coop Abbruch ") + CoopNowText("time"))) {   // u299 (NB9)
+            CoopSavingKind.clear();
+            pending = true;
+            return;
+        }
         CoopSavingKind.clear();
     }
 
@@ -4950,7 +5403,7 @@ namespace GOTHIC_ENGINE {
         if (CoopHostSyncMenuOnly && CoopCheckKind != 2) {
             if (CurrentMs < CoopHostSyncRetryMs)
                 return;
-            if (!CoopCanSaveNow(why)) {
+            if (CoopNewGameStartPending(why) || !CoopCanSaveNow(why)) {   // u299 (NB8): das Startgespraech der Mod laeuft noch
                 CoopHostSyncRetryMs = CurrentMs + 5000;
                 static CoopDiagBudget budget = { 0, 0 };
                 if (CoopDiagAllow(budget, 6))
@@ -4964,7 +5417,14 @@ namespace GOTHIC_ENGINE {
             const int slot = CoopNextReservedSlot();
             CoopBackupForeignSlot(slot);
             CoopSavingKind = "abgleich";
-            CoopDoSave(slot, "Coop Abgleich " + CoopNowText("time"));
+            if (!CoopDoSave(slot, "Coop Abgleich " + CoopNowText("time"))) {   // u299 (NB9): die Mod lehnt ab
+                CoopSavingKind.clear();
+                CoopHostSyncPending = true;
+                CoopHostSyncMenuOnly = true;
+                CoopSyncSaveMenuOnly = false;
+                CoopHostSyncRetryMs = CurrentMs + 5000;
+                return;
+            }
             CoopSavingKind.clear();
             return;
         }
@@ -5002,7 +5462,14 @@ namespace GOTHIC_ENGINE {
         const int slot = CoopNextReservedSlot();
         CoopBackupForeignSlot(slot);
         CoopSavingKind = "abgleich";
-        CoopDoSave(slot, "Coop Abgleich " + CoopNowText("time"));
+        if (!CoopDoSave(slot, "Coop Abgleich " + CoopNowText("time"))) {   // u299 (NB9): die Mod lehnt ab
+            CoopSavingKind.clear();
+            CoopHostSyncPending = true;
+            CoopHostSyncMenuOnly = CoopSyncSaveMenuOnly;
+            CoopSyncSaveMenuOnly = false;
+            CoopHostSyncRetryMs = CurrentMs + 5000;
+            return;
+        }
         CoopSavingKind.clear();
     }
 
@@ -5023,6 +5490,33 @@ namespace GOTHIC_ENGINE {
         CoopHostSyncRetryMs = 0;   // gleich versuchen (Rueckzug nur, wenn jemand beschaeftigt ist)
         SaveSyncLog("%s meldet sich aus dem Hauptmenue - gemeinsame Sicherung, danach laedt er sie", id.c_str());
         ChatLog(string::Combine(CoopTr("%s verbindet sich aus dem Hauptmen" "\xFC" " - gemeinsame Sicherung, danach l" "\xE4" "dt er den Stand.", "%s connects from the main menu - shared backup, then they load it."), string(id.c_str())));
+    }
+
+    // u299 (NB8): gemeinsames neues Spiel in New Balance - das Startgespraech ist fertig, der Host sichert und die wartenden
+    // Mitspieler laden diesen Stand und behalten den Helden daraus. Rueckgabe: Zahl der Mitspieler, die den Stand bekommen.
+    int CoopSaveSyncStartStand() {
+        if (!ServerThread || !player || !SaveSyncAktiv() || CoopPeerCount <= 0)
+            return 0;
+        std::set<std::string> peers;
+        for (auto const& p : SyncNpcs) {
+            if (p.second == NULL || !IsCoopPlayer(p.first) || p.first == "HOST")
+                continue;
+            peers.insert(std::string(p.second->name.ToChar()));   // Kennung des Mitspielers
+        }
+        if (peers.empty())
+            return 0;
+        TakePeersStandHero = true;
+        for (const std::string& p : peers)
+            TakePeers.insert(p);
+        if (!CoopHostSyncPending) {
+            CoopHostSyncPending = true;
+            CoopHostSyncSince = CurrentMs;
+            CoopHostSyncMenuOnly = true;
+        }
+        CoopHostSyncRetryMs = 0;   // gleich versuchen
+        SaveSyncLog("Startgespraech fertig - gemeinsame Sicherung, danach laden %u Mitspieler sie mit dem Helden des Hosts", (unsigned)peers.size());
+        ChatLog(CoopTr("Der Start ist fertig - gleich beginnt ihr gemeinsam.", "The start is done - you will begin together in a moment."));
+        return (int)peers.size();
     }
 
     // v71: Client-Verbindung beendet (Plugin.cpp, CoopClientEnded) - offene Auftraege dieser Verbindung verwerfen
@@ -5144,7 +5638,12 @@ namespace GOTHIC_ENGINE {
         const int slot = CoopNextReservedSlot();
         CoopBackupForeignSlot(slot);
         CoopSavingForAuto = true;
-        CoopDoSave(slot, "Coop " + CoopNowText("time"));
+        if (!CoopDoSave(slot, "Coop " + CoopNowText("time"))) {   // u299 (NB9): die Mod lehnt ab
+            CoopSavingForAuto = false;
+            CoopNextAutoTryMs = CurrentMs + 60000;
+            SaveSyncLog("Auto-Sicherung verschoben: %s - neuer Versuch in 1 Minute", "von der Mod abgelehnt");
+            return;
+        }
         CoopSavingForAuto = false;
         CoopAutoSaveZahl++;
         CoopAutoSaveSlot = slot;
@@ -5174,7 +5673,10 @@ namespace GOTHIC_ENGINE {
         MenuSaveWaitSlot = -1;
         if (player && player->inventory2.IsOpen())
             player->CloseInventory();
-        CoopDoSave(slot, name);   // Art "manuell": CoopSavingKind und CoopSavingForAuto bleiben leer
+        if (!CoopDoSave(slot, name)) {   // Art "manuell": CoopSavingKind und CoopSavingForAuto bleiben leer
+            MenuSaveWaitSlot = slot;   // u299 (NB9): die Mod lehnt ab - MenuSaveWaitSince bleibt, nach 20 s gibt die Abfrage auf
+            return;
+        }
         char zeile[160];
         _snprintf(zeile, sizeof(zeile), CoopTr("Gespeichert (Slot %d).", "Saved (slot %d)."), slot);
         zeile[sizeof(zeile) - 1] = 0;
@@ -5204,7 +5706,12 @@ namespace GOTHIC_ENGINE {
         TestSaveSlot = -1;
         CoopBackupForeignSlot(slot);
         CoopSavingKind = TestSaveKind;
-        CoopDoSave(slot, TestSaveName + CoopNowText("time"));
+        if (!CoopDoSave(slot, TestSaveName + CoopNowText("time"))) {   // u299 (NB9): die Mod lehnt ab
+            CoopSavingKind.clear();
+            if (CurrentMs <= TestSaveSetMs + 20000)
+                TestSaveSlot = slot;
+            return;
+        }
         CoopSavingKind.clear();
         if (!TestSaveAllowCam.empty()) {   // u247 (P297)
             SaveSyncLog("Coop-Testlauf: Sicherung in Slot %d trotz Kamerafahrt %s (P136-Probe, nur diese Testsicherung - sonst wartet sie, P290)",
@@ -5305,6 +5812,7 @@ namespace GOTHIC_ENGINE {
         }
         if (!SaveSyncAktiv() || IsLoadingLevel)
             return;
+        CoopModSpeicherPuls();   // u299 (NB19)
         SaveStatePulse();   // u237 (P282): eigene Speicherbereitschaft an die Mitspieler
         CoopPumpFileOut();
         FinishPendingArchive();
@@ -5511,6 +6019,10 @@ namespace GOTHIC_ENGINE {
     // u30 (Coop-Testlauf, Bereich "Speichern und Laden"): gemeinsame Sicherung in den naechsten reservierten Slot (coopSaveSlots,
     // wie die Auto-Sicherung - ein fremder Stand darin wird vorher archiviert), gespeichert am Ende des Bilds (HandleTestSave). Der
     // Partner speichert mit, sobald er kann (SAVE_REQ). Rueckgabe Slot, -1 = jetzt nicht (why).
+    bool CoopSaveSyncBeschaeftigt() {   // u299 (NB20): laeuft gerade eine Sicherung bzw. Uebernahme? Auch fuer den Weltwechsel (CoopWorlds.cpp)
+        return PendingArchiveSlot >= 0 || !RemoteSaveQueue.empty() || CoopHostSyncPending || TakeJob.active;
+    }
+
     static int TestSaveReserve(std::string& why, bool peer) {
         if (!SaveSyncAktiv() || CoopSyncSuspended()) {
             why = "kein gemeinsamer Abgleich (Pause oder Verbindung gestoert)";
@@ -5520,7 +6032,7 @@ namespace GOTHIC_ENGINE {
             why = "Spielstaende getrennt (Einstellungen > COOP > Abgleich)";
             return -1;
         }
-        if (PendingArchiveSlot >= 0 || !RemoteSaveQueue.empty() || CoopHostSyncPending || TakeJob.active) {
+        if (CoopSaveSyncBeschaeftigt()) {
             why = "eine Sicherung bzw. Uebernahme laeuft gerade";
             return -1;
         }
@@ -6025,9 +6537,12 @@ namespace GOTHIC_ENGINE {
         SaveSyncLog("voller Stand beim Host angefordert (%s), eigener Stand neu gesendet", why);
     }
 
+    void CoopNamenNeuFragen(const char* warum);   // u306 (P464): CoopNamen.cpp
+
     void CoopResyncResumed() {
         if (!ClientThread || ServerThread)
             return;
+        CoopNamenNeuFragen("Synchronisation fortgesetzt");   // in der Pause kam nichts an
         CoopResyncRequest("Synchronisation fortgesetzt");
         CoopWorldSyncRequestAgain();   // Truhen und Gegenstaende neu vom Host
         if (CoopRuleTakeOnConnect()) { // wie beim Verbinden: Stand des Hosts uebernehmen, eigener Held bleibt (v75: Regel des Hosts)
@@ -6152,6 +6667,8 @@ namespace GOTHIC_ENGINE {
     std::string CoopSaveSyncLastRestoredSid() { return std::string(); }
     bool CoopSaveSyncTestHideOwnCopy(const std::string&, std::string& what) { what = "Speichern-Modul aus"; return false; }
     int CoopSaveSyncTestSave(std::string& why) { why = "Speichern-Modul aus"; return -1; }   // u30
+    bool CoopSaveSyncModVerbietet(std::string&) { return false; }   // u299 (NB17)
+    bool CoopSaveSyncBeschaeftigt() { return false; }   // u299 (NB20)
     void CoopSaveSyncTestAllowCam(const std::string&) {}   // u247 (P297)
     bool CoopSaveSyncSceneBlocks(std::string& why) { why.clear(); return false; }   // u247 (P297)
     bool CoopSaveSyncPartnerBusy(std::string& why) { why.clear(); return false; }   // u237 (P282)
@@ -6164,6 +6681,7 @@ namespace GOTHIC_ENGINE {
     std::string CoopSaveSyncMenuStatus() { return std::string(); }
     std::string CoopSaveSyncMenuProgress() { return std::string(); }
     void CoopSaveSyncMenuPeerWantsState(const std::string&) {}
+    int CoopSaveSyncStartStand() { return 0; }   // u299 (NB8)
     void CoopSaveSyncConnectionEnded() {}
     void CoopSaveSyncConnectionLost() {}
     void CoopSaveSyncOnNewGame() {}

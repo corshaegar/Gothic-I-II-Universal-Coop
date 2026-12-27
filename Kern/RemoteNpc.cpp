@@ -4,6 +4,8 @@ namespace GOTHIC_ENGINE {
     bool CoopFollowNear(const zVEC3& p, float range);
     bool CoopFarFromMe(oCNpc* npc);
     bool CoopDiffXpNoShare();            // v67/v68: CoopDifficulty.cpp
+    bool CoopNbActive();                 // u299 (NB12): Mods\ModNewBalance.cpp
+    void CoopNbReplay(bool an);          // u299 (NB12): Mods\ModNewBalance.cpp
     void CoopDiffPartnerXpBegin();
     void CoopDiffPartnerXpEnd();
     void CoopDiffHpFromHost(oCNpc* n, int hpMax, int base);   // v70
@@ -13,9 +15,38 @@ namespace GOTHIC_ENGINE {
     void CoopKillNoXp(oCNpc* npc, oCNpc* killer, const char* why);
     void CoopDialogAngriff(oCNpc* npc, const char* von);   // u278 (P354): CoopDialogWatch.cpp
     bool CoopLiegtEigen();                                  // u282 (P363): ReviveFriendLoop.cpp
+    void CoopNbNachAufhelfen();                             // u303 (NB42): Mods\ModNewBalance.cpp
     void CoopLiegenWiederbelebt(oCNpc* helfer);
     bool CoopFarKnownDead(const std::string& name);
     bool CoopSpawnListHas(oCNpc* npc);   // v43
+
+    // u300 (P415, Bossprobe 25.12.2026, Ahiron, Imarah, "ITRU_DARKSPEAR - Kopie hier um ein Stueck verringert"): Rune und Fackel in der Hand
+    // eines vom Partner gefuehrten NPCs legt GT selbst an und nimmt sie selbst wieder weg (DoDropVob, RemoveVobFromWorld). Der Host hielt das
+    // seit u291 (P383) fuer ein echtes Fallenlassen und liess den Client ein Stueck aus dessen NPC-Kopie nehmen: Der Magier verlor dort bei
+    // jedem Zauberwechsel eine Rune, sein Zauberbuch zeigte danach auf einen geloeschten Gegenstand. Solange diese Wache steht, meldet der
+    // Welt-Abgleich nichts (WorldSyncApplying, CoopWorldSync.cpp). Allgemein
+    void CoopWorldSyncEigene(int d);
+    struct CoopEigeneAenderung {
+        CoopEigeneAenderung() { CoopWorldSyncEigene(1); }
+        ~CoopEigeneAenderung() { CoopWorldSyncEigene(-1); }
+    };
+
+    // u300 (P417): einen NPC ohne Weg an eine andere Stelle setzen (vorher in HostEvRunTelePos, CoopDialogSync.cpp)
+    static void CoopNpcVersetzen(oCNpc* npc, const zVEC3& p) {
+        const bool inMove = npc->isInMovementMode != 0;
+        if (inMove) {
+#if ENGINE >= Engine_G2
+            npc->EndMovement(false);
+#else
+            npc->EndMovement();
+#endif
+        }
+        npc->SetCollDet(FALSE);
+        npc->SetPositionWorld(p);
+        npc->SetCollDet(TRUE);
+        if (inMove)
+            npc->BeginMovement();
+    }
     bool CoopSpawnListMove(oCNpc* npc, const zVEC3& pos, const char* why);   // v108: CoopFarSync.cpp
     void CoopFarCountLedInsert();        // v43
     // v53: Treffer-Entscheidung beim getroffenen Client (CoopHitAuthority.cpp)
@@ -128,6 +159,12 @@ namespace GOTHIC_ENGINE {
         oCItem* spellItem;
         long long nextFollowSpawnMs = 0;   // v41: Figur beim Host wieder einsetzen (Verfolgungspunkt)
         std::map<oCVob*, bool> syncedNpcItems;
+        std::string gestalt;                                // u301 (NB26): Instanz des Tiers, solange der Mitspieler verwandelt ist
+        json aussehen;                                      // u299 (NB18): zuletzt empfangen (SYNC_AUSSEHEN)
+        bool aussehenOffen = false;                         // noch an die Figur zu legen
+        std::map<std::string, std::string> aussehenSlots;   // Slots, die dieser Abgleich gefuellt hat -> Instanz
+        json haltung;                                       // u303 (P452): zuletzt empfangene Overlays des Mitspielers
+        bool haltungOffen = false;                          // noch an die Figur zu legen (neu angelegt oder gerade nicht in der Welt)
 
         RemoteNpc(string playerName) {
             name = playerName;
@@ -242,10 +279,13 @@ namespace GOTHIC_ENGINE {
                 // dereferenziert ihn ungeprueft - gemessen stuerzte UpdateOverlays so ab
                 // (ApplyOverlaysArray auf this=NULL, Lesen auf 0x60). Ohne npc also
                 // ueberspringen; das deckt alle Zweige des switch auf einmal ab.
-                if (npc == NULL && type != INIT_NPC) {
+                if (npc == NULL && type != INIT_NPC && type != SYNC_AUSSEHEN) {   // u299 (NB18): SYNC_AUSSEHEN merkt nur
                     CoopTraceCount(TRACE_SKIPPED, type);
                     continue;
                 }
+                if (AlsTier() && (type == SYNC_ARMOR || type == SYNC_WEAPONS || type == SYNC_HAND || type == SYNC_AUSSEHEN ||
+                    type == SYNC_OVERLAYS || type == SYNC_MAGIC_SETUP))
+                    continue;   // u301 (NB26): Ausruestung nicht ans Tier - ist er wieder Mensch, schickt er alles neu
                 CoopTraceCount(TRACE_APPLIED, type);
 
                 // Ein einzelnes fehlerhaftes Update (z. B. fehlendes JSON-Feld -> json::type_error)
@@ -306,6 +346,10 @@ namespace GOTHIC_ENGINE {
                 }
                 case SYNC_HAND: {
                     UpdateHand(update);
+                    break;
+                }
+                case SYNC_AUSSEHEN: {   // u299 (NB18)
+                    UpdateAussehen(update);
                     break;
                 }
                 case SYNC_WEAPONS:
@@ -374,6 +418,15 @@ namespace GOTHIC_ENGINE {
                 }
             }
 
+            if (aussehenOffen && npc && hasNpc && hasModel && !destroyed) {   // u299 (NB18)
+                PluginState = "Aussehen " + name;
+                AussehenAnwenden();
+            }
+            if (haltungOffen && npc && hasNpc && hasModel && !destroyed && !AlsTier()) {   // u303 (P452)
+                PluginState = "Haltung " + name;
+                HaltungAnwenden(haltung);
+            }
+
             PluginState = "UpdateSyncNpcs";
             UpdateNpcBasedOnLastDataFromServer();
         }
@@ -394,12 +447,41 @@ namespace GOTHIC_ENGINE {
             return changed;
         }
 
+        // u301 (NB26): die Figur ist ein Tier (CoopGestalt.cpp)
+        bool AlsTier() {
+            return !gestalt.empty() && npc && !npc->IsHuman();
+        }
+
         void ApplyLook() {
+            if (AlsTier())
+                return;
             CoopLookApplyTo(npc, playerHeadMesh, playerHeadVarNr, playerBodyMesh, playerBodyTextVarNr,
                 playerSkin >= 0 ? playerSkin : DefaultBodyTexColorNr);
         }
 
+        // u301 (NB26): verwandelt oder wieder Mensch - die Figur aus der neuen Instanz anlegen
+        void GestaltWechseln(const json& update) {
+            std::string neu = update.contains("gestalt") && update["gestalt"].is_string() ? update["gestalt"].get<std::string>() : std::string();
+            if (!neu.empty() && CoopGestaltInstanz(neu) <= 0)
+                neu.clear();
+            if (neu == gestalt)
+                return;
+            OthelloCompatLog("[%lld s, %s] Verwandlung: Figur %s ist jetzt %s (P424)", DiagSeconds(), DiagRole(), zSTRING(name).ToChar(),
+                neu.empty() ? "wieder ein Mensch" : neu.c_str());
+            gestalt = neu;
+            lastWeapon1 = lastWeapon2 = lastArmor = lastWeaponMode = -1;   // kommt nach INIT_NPC neu
+            aussehen = json();
+            haltung = json();   // u303 (P452): ebenso
+            haltungOffen = false;
+            if (npc) {
+                ReinitCoopFriendNpc();
+                UpdateHasNpcAndHasModel();
+            }
+        }
+
         void UpdateInitialization(json update) {
+            if (IsCoopPlayer(name))
+                GestaltWechseln(update);   // u301 (NB26)
             if (npc != NULL) {
                 // v55 (Nutzer: "das Aussehen, das der Mitspieler waehlt, wird dann auch dementsprechend angezeigt"): Name und
                 // Aussehen auch an der schon stehenden Figur uebernehmen (neu gesendet nach dem Laden und nach Aenderungen im Menue).
@@ -451,6 +533,21 @@ namespace GOTHIC_ENGINE {
                 auto totPos = *CurrentWorldTOTPosition;
                 int dist = GetDistance3D(newPosition.n[0], newPosition.n[1], newPosition.n[2], totPos.n[0], totPos.n[1], totPos.n[2]);
                 if (dist < 500) {
+                    // u300 (P417, Bossprobe New Balance 25.12.2026, AD_BOSS6): Der Host hat den NPC aus dem Spiel genommen (AI_Teleport nach "TOT", in
+                    // New Balance an 125 Stellen). Hier endete nur das Nachfuehren - die Kopie blieb stehen, wo sie war. Jetzt geht sie mit. Allgemein
+                    if (!destroyed && npc && npc != player && !IsCoopPlayer(name)) {
+                        const float weg = (npc->GetPositionWorld() - newPosition).LengthApprox();
+                        if (npc->vobLeafList.GetNum() == 0)
+                            CoopSpawnListMove(npc, newPosition, "vom Host nach TOT geschickt");
+                        else if (weg > 500.f) {
+                            CoopNpcVersetzen(npc, newPosition);
+                            static CoopDiagBudget budget = { 0, 0 };
+                            if (CoopDiagAllow(budget, 20))
+                                OthelloCompatLog("[%lld s, %s] %s: vom Host nach TOT geschickt - hier auch (%.0f m) (P417)", DiagSeconds(), DiagRole(),
+                                    name.ToChar(), weg / 100.f);
+                        }
+                    }
+                    SetLastPositionFromServer(x, y, z);   // sonst zieht ihn das Glaetten in diesem Bild noch an die alte Stelle zurueck
                     destroyed = true;
                     return;
                 }
@@ -686,12 +783,24 @@ namespace GOTHIC_ENGINE {
             // wegen Othellos MakeSpellBook-Slot kein Modell (OthelloCompat.cpp). Die Engine-
             // Funktionen dieses Pfads sind unter Othello unveraendert (GetModel 0x695300,
             // ApplyOverlay 0x68AD40, RemoveOverlay 0x68B040). Jetzt mit Modellpruefung aktiv.
+            if (!update.contains("overlays") || !update["overlays"].is_array())
+                return;
+            if (IsCoopPlayer(name)) {
+                // u303 (P452): merken. Vorher ging die Haltung verloren, wenn die Figur gerade nicht in der Welt stand (weiter als 45 m
+                // weg) oder neu angelegt wurde - dann setzte sie hoechstens noch das Anlege-Skript der Waffe, und das laeuft fuer die
+                // Figur nicht mehr (P450).
+                haltung = update["overlays"];
+                haltungOffen = true;
+            }
+            HaltungAnwenden(update["overlays"]);
+        }
+
+        void HaltungAnwenden(const json& overlays) {
             if (hasNpc && hasModel && npc && npc->GetModel()) {
-                if (!update.contains("overlays") || !update["overlays"].is_array())
-                    return;
+                haltungOffen = false;
                 zCArray<int> overlaysNew;
 
-                for (auto& a : update["overlays"]) {
+                for (auto& a : overlays) {
                     // Der Name hat Vorrang: die feste Nummernliste kennt nur Vanilla-Overlays,
                     // Nummern ab 100 vergibt jede Seite selbst (GetMdsIndex).
                     int overlayId = -1;
@@ -728,9 +837,12 @@ namespace GOTHIC_ENGINE {
                         // v97 (A14): kann NULL sein (Upstream: Gothic-Workshop 0a5bb2f); u88 (P112): wie UpdateHand
                         if (selectedSpellItem && CoopSlotVobAlive(npc, selectedSpellItem, "UpdateMagicSetup")) {
                             selectedSpellItem->AddRef();
-                            npc->DoDropVob(selectedSpellItem);
-                            if (selectedSpellItem->GetHomeWorld())
-                                selectedSpellItem->RemoveVobFromWorld();
+                            {
+                                CoopEigeneAenderung eigene;   // u300 (P415)
+                                npc->DoDropVob(selectedSpellItem);
+                                if (selectedSpellItem->GetHomeWorld())
+                                    selectedSpellItem->RemoveVobFromWorld();
+                            }
                             CoopDropRelease(npc, selectedSpellItem, "UpdateMagicSetup");   // u90 (P114)
                         }
                         bool stillInBook = false;
@@ -741,12 +853,25 @@ namespace GOTHIC_ENGINE {
                             selectedSpell->Release();   // die Referenz des Buchs: EmptyList unten gibt nichts frei
                     }
 
+                    // u300 (NB22, P419): Die uebrigen Runen fallen hier nur aus dem Buch. Behielten sie den Merker "angelegt", legte oCNpc::ReadySpell (G2A
+                    // 0x006802E0) sie nie wieder ein: Fuehrt dieser PC den Magier spaeter wieder selbst, koennte er seine eigenen Zauber nicht mehr wirken
+                    for (int i = 0; i < book->spellitems.GetNumInList(); i++) {
+                        oCItem* rest = book->spellitems[i];
+                        if (rest && CoopSlotVobAlive(npc, rest, "UpdateMagicSetup (uebrige Runen)"))
+                            rest->ClearFlag(ITM_FLAG_ACTIVE);
+                    }
                     book->spellitems.EmptyList();
                     book->spells.EmptyList();
+                    // u300 (NB22, P414, Bossprobe 25.12.2026, Client, Imarah, "C0000005 bei Gothic2.exe+0x3A205E ... TYPE: 12"): Der Client hatte den Magier
+                    // eben selbst gefuehrt, dessen KI hatte im Buch einen hinteren Zauber gewaehlt (spellnr > 0). Danach steht nur noch der eine vom Partner
+                    // im Buch: Open ruft Spell_Stop(spellnr) (G2A 0x00477D50), das bei einer Nummer hinter dem Ende einen nie gesetzten Wert als
+                    // Zauber nimmt. Darum wie bei einem frischen Buch: Zauber 0. Allgemein (jeder Gegner mit mehreren Zaubern)
+                    book->spellnr = 0;
                     book->keys = 0;   // u146 (P148): Register sucht das erste freie Bit; ohne DeRegister liefen sie voll, bei 32 kaeme es aus der Suche nicht mehr heraus
                 }
 
-                if (spellInstanceName.compare("NULL") != 0) {
+                // u300 (P419): ein Toter bekommt keinen Zauber mehr in die Hand (und keine Rune zum Pluendern)
+                if (spellInstanceName.compare("NULL") != 0 && (!npc->IsDead() || IsCoopPlayer(npc->GetObjectName()))) {
                     int insIndex = parser->GetIndex(spellInstanceName.c_str());
                     if (insIndex > 0) {
                         auto spellItem = CreateCoopItem(insIndex);
@@ -758,6 +883,7 @@ namespace GOTHIC_ENGINE {
                             if (book) {
                                 book->Open(0);
                             }
+                            CoopNpcBuchMerken(npc);   // u300 (P419)
                         }
                     }
                 }
@@ -778,9 +904,12 @@ namespace GOTHIC_ENGINE {
             if (leftHandItem && CoopSlotVobAlive(npc, leftHandItem, "UpdateHand (links)") && CoopIstFackel(leftHandItem))   // u273 (P343)
             {
                 leftHandItem->AddRef();
-                npc->DoDropVob(leftHandItem);
-                if (leftHandItem->GetHomeWorld())
-                    leftHandItem->RemoveVobFromWorld();
+                {
+                    CoopEigeneAenderung eigene;   // u300 (P415)
+                    npc->DoDropVob(leftHandItem);
+                    if (leftHandItem->GetHomeWorld())
+                        leftHandItem->RemoveVobFromWorld();
+                }
                 syncedNpcItems.erase(leftHandItem);
                 CoopDropRelease(npc, leftHandItem, "UpdateHand (links)");   // u90 (P114): nur freigeben, wenn noch jemand haelt
             }
@@ -805,9 +934,12 @@ namespace GOTHIC_ENGINE {
             if (rightHandItem && CoopSlotVobAlive(npc, rightHandItem, "UpdateHand (rechts)") && CoopIstFackel(rightHandItem))   // u88: wie links; u273 (P343)
             {
                 rightHandItem->AddRef();
-                npc->DoDropVob(rightHandItem);
-                if (rightHandItem->GetHomeWorld())
-                    rightHandItem->RemoveVobFromWorld();
+                {
+                    CoopEigeneAenderung eigene;   // u300 (P415)
+                    npc->DoDropVob(rightHandItem);
+                    if (rightHandItem->GetHomeWorld())
+                        rightHandItem->RemoveVobFromWorld();
+                }
                 syncedNpcItems.erase(rightHandItem);
                 CoopDropRelease(npc, rightHandItem, "UpdateHand (rechts)");   // u90 (P114)
             }
@@ -827,6 +959,94 @@ namespace GOTHIC_ENGINE {
                     }
                 }
             }
+        }
+
+        // u299 (NB18): Helm, Schild und Gegenstaende am Koerper des Mitspielers - hier nur pruefen und merken, Update legt sie an, sobald die
+        // Figur ein Modell hat (auch wieder, wenn sie neu eingesetzt wurde)
+        void UpdateAussehen(json update) {
+            if (!IsCoopPlayer(name) || !update.contains("aus") || !update["aus"].is_object())
+                return;
+            const json a = update["aus"];
+            auto text = [](const json& t) { return t.is_string() && t.get<std::string>().size() <= 60; };
+            if (!a.contains("helm") || !a.contains("schild") || !a.contains("teile") || !text(a["helm"]) || !text(a["schild"]) || !a["teile"].is_array() ||
+                a["teile"].size() > 16)
+                return;
+            for (const json& t : a["teile"])
+                if (!t.is_array() || t.size() != 2 || !text(t[0]) || !text(t[1]) || _strnicmp(t[0].get<std::string>().c_str(), "BIP01", 5) != 0)
+                    return;
+            aussehen = a;
+            aussehenOffen = true;
+        }
+
+        static oCItem* AussehenNeu(const std::string& instanz) {
+            const int i = instanz == "NULL" ? -1 : parser->GetIndex(zSTRING(instanz.c_str()));
+            return i > 0 ? CreateCoopItem(i) : NULL;
+        }
+
+        // Helm und Schild: ablegen, was die Figur traegt, und das Neue anlegen (wie UpdateArmor)
+        void AussehenTauschen(oCItem* alt, const std::string& soll) {
+            if ((alt ? std::string(alt->GetInstanceName().ToChar()) : std::string("NULL")) == soll)
+                return;
+            if (alt)
+                npc->UnequipItem(alt);
+            if (oCItem* neu = AussehenNeu(soll))
+                npc->Equip(neu);
+        }
+
+        void AussehenLeeren(const std::string& slot) {
+            oCItem* alt = CoopSlotGegenstand(npc, slot.c_str());
+            if (!alt)
+                return;
+            alt->AddRef();
+#if ENGINE >= Engine_G2
+            npc->RemoveFromSlot(zSTRING(slot.c_str()), 0, TRUE);
+#else
+            npc->RemoveFromSlot(zSTRING(slot.c_str()), 0);
+#endif
+            if (alt->GetHomeWorld())
+                alt->RemoveVobFromWorld();
+            CoopDropRelease(npc, alt, "Aussehen");
+        }
+
+        void AussehenAnwenden() {
+            aussehenOffen = false;
+            if (!npc || !aussehen.is_object())
+                return;
+            AussehenTauschen(CoopHelm(npc), aussehen["helm"].get<std::string>());
+            oCItem* schild = CoopSlotGegenstand(npc, "ZS_SHIELD");   // gezogen steckt er in ZS_LEFTARM - dorthin bringt ihn die Engine selbst
+            AussehenTauschen(schild ? schild : CoopSlotGegenstand(npc, "ZS_LEFTARM"), aussehen["schild"].get<std::string>());
+
+            std::map<std::string, std::string> soll;
+            for (const json& t : aussehen["teile"])
+                soll[t[0].get<std::string>()] = t[1].get<std::string>();
+            for (auto it = aussehenSlots.begin(); it != aussehenSlots.end();) {   // nur leeren, was dieser Abgleich gefuellt hat
+                auto s = soll.find(it->first);
+                if (s != soll.end() && s->second == it->second) {
+                    ++it;
+                    continue;
+                }
+                AussehenLeeren(it->first);
+                it = aussehenSlots.erase(it);
+            }
+            for (auto& s : soll) {
+                oCItem* da = CoopSlotGegenstand(npc, s.first.c_str());
+                if (da && s.second == da->GetInstanceName().ToChar())
+                    continue;
+                oCItem* neu = AussehenNeu(s.second);
+                if (!neu)
+                    continue;
+                const zSTRING slot(s.first.c_str());
+                if (!npc->GetInvSlot(slot))
+                    npc->CreateInvSlot(slot);
+                npc->PutInSlot(slot, neu, 0);
+                CoopFackelLicht(neu);
+                aussehenSlots[s.first] = s.second;
+            }
+            static CoopDiagBudget budget = { 0, 0 };
+            if (CoopDiagAllow(budget, 20))
+                OthelloCompatLog("[%lld s, %s] Aussehen von %s: soll %s, Figur %s (NB18)", DiagSeconds(), DiagRole(), zSTRING(name).ToChar(),
+                    aussehen.dump(-1, ' ', false, json::error_handler_t::replace).c_str(),
+                    CoopAussehenLesen(npc).dump(-1, ' ', false, json::error_handler_t::replace).c_str());
         }
 
         void UpdateWeapons(json update) {
@@ -884,7 +1104,7 @@ namespace GOTHIC_ENGINE {
             if (book)
             {
                 auto selectedSpell = book->GetSelectedSpell();
-                if (selectedSpell) {
+                if (selectedSpell && !CoopGestaltZauber(selectedSpell->GetSpellID())) {   // u301 (NB26): sonst wuerde der eigene Held zum Tier
                     std::vector<json> casts = update["casts"];
                     for each (auto c in casts) {
                         // u211 (P246): ein Wirken kann den Zauber aus dem Buch nehmen - vor jedem weiteren neu nachsehen
@@ -1001,7 +1221,9 @@ namespace GOTHIC_ENGINE {
                         // (sofort, von der Engine passend gewaehlt); dieselbe Reaktion vom Host startet UpdateAnimation nicht noch einmal.
                         targetNpc->SetAttribute(NPC_ATR_HITPOINTS, 999999);
                         CoopFigureHitAniNpc = targetNpc;
+                        CoopNbReplay(true);   // u299 (NB12): SNC-Uebung bei der Mod sperren
                         targetNpc->GetEM(false)->OnDamage(targetNpc, npc, 1, damageMode, targetNpc->GetPositionWorld());
+                        CoopNbReplay(false);   // u299 (NB12)
                         CoopFigureHitAniNpc = NULL;
                         targetNpc->SetAttribute(NPC_ATR_HITPOINTS, health);
                     }
@@ -1056,7 +1278,7 @@ namespace GOTHIC_ENGINE {
                             // Taeter = Figur, aber ohne Partei-Merker - sonst gaebe Othellos Skript die EP dem eigenen Helden
                             const int pm = npc->aiscriptvars[AIV_PARTYMEMBER];
                             npc->aiscriptvars[AIV_PARTYMEMBER] = 0;
-                            targetNpc->DropUnconscious(1, npc);
+                            targetNpc->DropUnconscious(1, CoopNbActive() ? targetNpc : npc);   // u299 (NB14): ohne EP fuer die Mod
                             npc->aiscriptvars[AIV_PARTYMEMBER] = pm;
                         }
                         else {
@@ -1113,6 +1335,15 @@ namespace GOTHIC_ENGINE {
                             targetNpc->OnDamage(targetNpc, npc, COOP_MAGIC_NUMBER, damageMode, targetNpc->GetPositionWorld());
                             CoopDiffPartnerXpEnd();
                             CoopReplayEnd();
+                            // u299 (NB12): die Mod hat den toedlichen Treffer hier verworfen - er muss toeten
+                            if (CoopNbActive() && !targetNpc->IsDead()) {
+                                targetNpc->SetAttribute(NPC_ATR_HITPOINTS, 0);
+                                targetNpc->DoDie(npc);
+                                static CoopDiagBudget nbBudget = { 0, 0 };
+                                if (CoopDiagAllow(nbBudget, 20))
+                                    OthelloCompatLog("[%lld s, %s] New Balance: toedlicher Treffer von %s auf %s - die Mod hat ihn "
+                                        "verworfen, die Figur wird hier getoetet", DiagSeconds(), DiagRole(), name.ToChar(), target.c_str());
+                            }
                             if (replay)
                                 CoopReplayDeathDepth--;
                         }
@@ -1160,7 +1391,15 @@ namespace GOTHIC_ENGINE {
                 player->SetWeaponMode2(NPC_WEAPON_NONE);
                 CoopResetPosSafe(player, player->GetPositionWorld());   // v23: ResetPos-Platz unter Othello umgewidmet (OthelloCompat.cpp)
                 player->SetAttribute(NPC_ATR_HITPOINTS, 1);
-                parser->CallFuncByName("RX_Mult_ReviveHero");
+                // u303 (NB42, P446): Die Funktion von New Balance belebt SELF. SELF war hier, wer zuletzt im Skript dran war: Der bekam 15 % Leben, beim Helden
+                // blieb der Todes-Merker der Mod stehen (HEROISDEAD), und B_GETTIME setzte sein Leben nach hoechstens einer Sekunde wieder auf 0
+                zCPar_Symbol* selbst = parser->GetSymbol(zSTRING("SELF"));
+                void* alt = selbst ? (void*)selbst->offset : NULL;
+                parser->SetInstance(zSTRING("SELF"), player);
+                parser->CallFuncByName("RX_MULT_REVIVEHERO");
+                parser->SetInstance(zSTRING("SELF"), alt);
+                CoopNbNachAufhelfen();
+                OthelloCompatLog("[%lld s, %s] Wiederbelebt nach echtem Tod: Leben %d (P446)", DiagSeconds(), DiagRole(), player->GetAttribute(NPC_ATR_HITPOINTS));
             }
         }
 
@@ -1602,16 +1841,23 @@ namespace GOTHIC_ENGINE {
 
         void InitCoopFriendNpc() {
             int instanceId = GetFriendDefaultInstanceId();
+            if (!gestalt.empty())
+                instanceId = CoopGestaltInstanz(gestalt);   // u301 (NB26): der Mitspieler ist verwandelt
             if (instanceId <= 0) {
                 ChatLog("Invalid NPC instance id.");
                 return;
             }
+            aussehenOffen = aussehen.is_object();   // u299 (NB18): Helm, Schild und Koerper-Slots wieder anlegen, sobald sie ein Modell hat
+            haltungOffen = haltung.is_array();      // u303 (P452): Haltung ebenso
             if (!npc) {
+                aussehenSlots.clear();
                 npc = dynamic_cast<oCNpc*>(ogame->GetGameWorld()->CreateVob(zTVobType::zVOB_TYPE_NSC, instanceId));
                 if (npc == NULL) {   // dynamic_cast fehlgeschlagen: nicht weitermachen
                     ChatLog("CreateVob returned no NPC.");
                     return;
                 }
+                if (!gestalt.empty())
+                    npc->startAIState = npc->daily_routine = 0;   // u301 (NB26): das Tier handelt nicht selbst
             }
 
             // v41: beim Host mit Verfolgungspunkt auch weit weg einsetzen (InsertNpc prueft sonst den Abstand zum eigenen Helden)

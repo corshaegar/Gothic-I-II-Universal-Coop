@@ -431,4 +431,35 @@ check('T11c steam_appid.txt des Coops: steam_api.dll geschrieben, appid unveraen
       os.path.exists(os.path.join(d, 'system', 'steam_api.dll')) and
       open(os.path.join(d, 'system', 'steam_appid.txt'), 'rb').read() == appid_g2 and 'eigene Steam-Anbindung' not in last_log(d), rc)
 
+print('T12 New Balance (u299): eigener DLL-Name, altes Coop-Plugin abgeschaltet, Union und DXVK der Mod bleiben')
+d = game('T12')
+extract_gd3d11(d)
+touch(os.path.join(d, 'Data', 'AB_Scripts.vdf'), b'New Balance')
+touch(os.path.join(d, 'Data', 'NB_CooperativePlugin.vdf'), b'altes Plugin')
+touch(os.path.join(d, 'Data', 'Union.vdf'), b'Union der Mod')
+touch(os.path.join(d, 'system', 'd3d11.dll'), b'DXVK der Mod')
+touch(os.path.join(d, 'system', 'dxgi.dll'), b'DXVK der Mod')
+touch(os.path.join(d, 'system', 'dinput.dll'), b'SystemPack-Lader der Mod')
+touch(os.path.join(d, 'system', 'Autorun', 'Union_ABi.dll'), b'Union der Mod')
+before = tree(d)
+rc = run('/still', '/ordner:' + d)
+check('T12 Rueckgabe 0, GothicCoop.dll statt Gothic2Coop.dll', rc == 0 and
+      sha(os.path.join(d, 'system', 'Autorun', 'GothicCoop.dll')) == sha(dll2) and
+      not os.path.exists(os.path.join(d, 'system', 'Autorun', 'Gothic2Coop.dll')), rc)
+nb_bak = [os.path.join(r, f) for r, _, fs in os.walk(os.path.join(d, 'CoopBackup')) for f in fs if f.lower() == 'nb_cooperativeplugin.vdf.sicherung']
+check('T12 altes Coop-Plugin abgeschaltet, Sicherung in CoopBackup',
+      not os.path.exists(os.path.join(d, 'Data', 'NB_CooperativePlugin.vdf')) and len(nb_bak) == 1 and
+      open(nb_bak[0], 'rb').read() == b'altes Plugin' and 'New Balance' in last_log(d) and 'NB_CooperativePlugin.vdf' in last_log(d))
+t12 = tree(d)
+check('T12 Dateien der Mod bleiben (Union.vdf, DXVK, dinput.dll, Union_ABi.dll)',
+      all(t12.get(os.path.join(*p.split('/')).lower()) == before.get(os.path.join(*p.split('/')).lower())
+          for p in ('Data/Union.vdf', 'system/d3d11.dll', 'system/dxgi.dll', 'system/dinput.dll', 'system/Autorun/Union_ABi.dll')),
+      [p for p in ('Data/Union.vdf', 'system/d3d11.dll', 'system/dxgi.dll', 'system/dinput.dll', 'system/Autorun/Union_ABi.dll')
+       if t12.get(os.path.join(*p.split('/')).lower()) != before.get(os.path.join(*p.split('/')).lower())])
+check('T12 Coop-Renderer installiert', sha(os.path.join(d, 'system', 'GD3D11', 'Bin', 'g2a_avx2.dll')) == sha(rp(pfade.RENDERER['g2'])))
+rc = run('/still', '/union', '/ordner:' + d)
+check('T12 zweiter Lauf mit /union: Rueckgabe 0, Ordner unveraendert', rc == 0 and tree(d) == t12, sorted(set(tree(d)) ^ set(t12))[:5])
+rc = run('/still', '/rueckgaengig', '/ordner:' + d)
+check('T12 rueckgaengig: Ordner wie vorher', rc == 0 and tree(d) == before, sorted(set(tree(d)) ^ set(before))[:5])
+
 print('ALLES OK' if ok_all else 'FEHLER')

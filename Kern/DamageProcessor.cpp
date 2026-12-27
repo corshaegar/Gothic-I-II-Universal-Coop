@@ -1,4 +1,7 @@
 namespace GOTHIC_ENGINE {
+    // u299 (NB12): New Balance - Bruecke zur Mod-DLL (Mods\ModNewBalance.cpp)
+    bool CoopNbActive();
+
     // u51 (Durchsicht u50, Befund 3): eindeutigen Namen eines NPCs fuer ein Trefferpaket holen. Bis u50 legte
     // NpcToUniqueNameList[npc] fuer einen noch unbenannten NPC (hoechstens 1 s alt: Beschwoerung, Wld_InsertNpc, Spawn) einen
     // Eintrag "" an - BuildGlobalNpcList (Helpers.cpp) ueberspringt jeden NPC mit Eintrag, er blieb bis zum naechsten Laden ohne
@@ -17,14 +20,20 @@ namespace GOTHIC_ENGINE {
         }
         if (it == NpcToUniqueNameList.end() || it->second.IsEmpty()) {
             static CoopDiagBudget budget = { 0, 0 };
-            if (CoopDiagAllow(budget, 10))
-                OthelloCompatLog("[%lld s, %s] Treffer: %s %p ohne Namen (nicht in der NPC-Liste) - nicht gemeldet", DiagSeconds(), DiagRole(),
-                    role, (void*)npc);
+            if (CoopDiagAllow(budget, 10)) {
+                // u300 (NB22): wer ist es? Nur ansehen, wenn dort noch ein NPC liegt (gleiche Funktionstabelle wie der Held)
+                const bool da = player && !IsBadReadPtr(npc, 0x300) && *(const DWORD*)npc == *(const DWORD*)player;
+                OthelloCompatLog("[%lld s, %s] Treffer: %s %p (%s) ohne Namen (nicht in der NPC-Liste) - nicht gemeldet", DiagSeconds(), DiagRole(),
+                    role, (void*)npc, da ? npc->GetObjectName().ToChar() : "schon geloescht");
+            }
             return false;
         }
         out = it->second;
         return true;
     }
+
+    // u299 (NB12): aus DamageProcessorLoop hierher verschoben, Wortlaut unveraendert
+    static void DamageProcessorHit(PlayerHit hit);
 
     void DamageProcessorLoop() {
         PluginState = "DamageProcessorLoop";
@@ -33,12 +42,12 @@ namespace GOTHIC_ENGINE {
         CoopPunishPulse();             // v54: Bestrafung wegen eines Client-Treffers geht auf dessen Figur (CoopHitAuthority.cpp)
         CoopKoWatchPulse();            // v100: K.o.-Wache - kommt der Todesstoss? (nur Log, CoopCombatLead.cpp)
 
-        if (ReadyToSyncDamages.isEmpty()) {
-            return;
-        }
+        // u299 (NB12): Gift und Feuer an vielen Gegnern liefern je Bild mehr als einen Treffer - mit New Balance alle mitnehmen
+        for (int n = CoopNbActive() ? 16 : 1; n > 0 && !ReadyToSyncDamages.isEmpty(); n--)
+            DamageProcessorHit(ReadyToSyncDamages.dequeue());
+    }
 
-        auto hit = ReadyToSyncDamages.dequeue();
-
+    static void DamageProcessorHit(PlayerHit hit) {
         if (!ClientThread && !ServerThread)
         {
             return;

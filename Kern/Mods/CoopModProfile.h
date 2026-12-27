@@ -15,6 +15,9 @@
 //   "deltaVars"       u199 (P213): Zaehler, die nur Spieler-Skripte hochzaehlen (+= in Mob-, Gegenstands-, Dialogskripten) - der
 //                     Abgleich schickt die Aenderung statt des Werts, damit gleichzeitige Schritte beider Spieler nicht verloren gehen.
 //                     Nie fuer Zaehler aus Schleifen, die auf beiden PCs laufen (dort zaehlte jeder Schritt doppelt). Schreibweise wie oben
+//   "maskVars"        u299 (NB3): Ganzzahlen, deren einzelne Bits Merker sind (RX_SetIntMaskValue) - der Abgleich schickt den Wert, der
+//                     Empfaenger uebernimmt nur die geaenderten Bits, damit gleichzeitige Setzungen beider Spieler nicht verloren gehen.
+//                     Auch grosse Werte (ab 0x400000) sind erlaubt. Schreibweise wie oben
 //   "startVars"       u207 (P241): Ablauf-Zaehler, die ein Skript-Takt auf jedem PC weiterschaltet (Zwischensequenzen mit dem eigenen
 //                     Helden) - nur der Start (0 -> Wert) geht an den Partner, danach zaehlt jeder PC selbst; beim Empfaenger beginnt
 //                     der Ablauf immer bei 1 (u220, P258 - der Absender kann zwischen zwei Abgleichen schon weiter sein). Nicht in der Pruefrunde
@@ -28,12 +31,38 @@
 //   "vobSync"         u201 (P226): Namen von Welt-Objekten, deren Sichtbarkeit, Kollision, Durchsichtigkeit und Aussehen Skripte im eigenen
 //                     Prozess aendern (Ikarus: zCVob-Bits, SetVisual) - der Coop gleicht diese Felder zwischen PCs in derselben Welt ab.
 //                     Nur ganze Namen (kein *)
+//   "npcVars"         u299 (NB6): Skriptkonstanten mit der Nummer eines Zusatzwerts je NPC (AIVRX_..., VAR_...) - der Coop gleicht
+//                     diese Werte zwischen PCs ab. Nur ganze Namen (kein *)
+//   "joinVars"        u299 (NB6): Ganzzahlen, deren Aenderung in einem Gespraech wie ein Gildenbeitritt zaehlt (Druide, Schamane):
+//                     die Werte gelten je Held - der Partner hat sie nicht hoeren muessen. Nur ganze Namen (kein *)
+//   "heroFiles"       u299 (NB6): Dateien eines Spielstands, die dem eigenen Helden gehoeren (Schnellleisten) - beim Uebernehmen einer
+//                     fremden Welt bleibt die eigene Kopie erhalten. Nur Dateinamen ohne Pfad, mit Endung .SAV
+//   "worldFuncs"      u299 (NB10): Skriptfunktionen der Mod, die die Welt veraendern (Objekte einsetzen und entfernen, Tueren und
+//                     Truhen sperren, Truhen fuellen, Uebergaenge aendern) - der Coop leitet sie weiter, damit die Wirkung nicht auf
+//                     dem PC bleibt, dessen Skript sie aufruft. Schreibweise "NAME(S[IFNK]|[SIFNK])[:HOST|:TRUHE]": Name, in Klammern
+//                     ein Buchstabe je Parameter (S Text, I Ganzzahl, F Kommazahl, N hoechstens ein NPC, K Nummer einer Instanz),
+//                     hinter "|" die Parameter, die beim Erkennen gleicher Ereignisse nicht mitzaehlen, ":host" nur der Host fuehrt
+//                     aus, ":truhe" aendert einen Truheninhalt (die normale Truhenmeldung bleibt stumm)
+//   "missionItems"    u299 (NB17): die echten Quest-Gegenstaende der Mod - nur sie spiegelt der Coop (bekommen und abgeben beide Helden).
+//                     Fuer Mods, in denen fast jeder Gegenstand das Zeichen ITEM_MISSION traegt; ohne diese Liste entscheidet das Zeichen.
+//                     Erzeugt von tools\mod_questgegenstaende.py. Nur ganze Namen (kein *)
+//   "startFlag"       u299 (NB6): Ganzzahl, die ungleich 0 wird, wenn das Startgespraech der Mod fertig ist (Ganzzahl oder Konstante)
+//   "saveFlag"        u299 (NB6): Ganzzahl oder Konstante, die 0 ist, solange die Mod das Speichern verbietet
 //   "testWorld"       u275 (P347): zweite Welt fuer die Welten-Schritte des Coop-Tests ("ARCHOLOS_SEWERS.ZEN", "LOA\WUESTE.ZEN") -
 //                     sonst Khorinis bzw. Minental, sofern die Skripte deren Startfunktion haben. Nicht in der Pruefsumme
 //   "configDefaults"  Vorgaben fuer Schalter aus GothicCoopConfig.json ("coop..."), solange die Datei des Spielers sie nicht setzt
 //   "notes"           Hinweise, die beim Start ins Log gehen (bekannte Grenzen der Mod)
 // Kommentare (// und /* */) sind erlaubt, Eintraege mit "_" am Anfang werden uebergangen. Hier wird nur gelesen, kein Log
 // geschrieben: CoopProfile() laeuft schon bei der ersten Logzeile. Die Meldungen schreibt CoopModsInit (Mods\CoopMods.cpp).
+
+// u299 (NB10): ein Eintrag aus "worldFuncs" - eine Skriptfunktion der Mod, die die Welt veraendert (Mods\CoopModForward.cpp)
+struct CoopModWorldFunc {
+    std::string name;   // Skript-External, gross
+    std::string sig;    // Signatur in Grossbuchstaben ohne "|" (alle Parameter), z. B. "SKI"
+    int zaehlt;         // Zahl der Parameter vor dem "|" (ohne "|" alle) - nur diese gehen in den Schluessel
+    bool host;          // ":host" - nur der Host fuehrt aus, der Client fragt an
+    bool truhe;         // ":truhe" - aendert einen Truheninhalt, die normale Truhenmeldung bleibt stumm
+};
 
 struct CoopModData {
     std::string source;                    // woher: "eingebaut", "system\GothicCoopMod-LoA.json", "eingebaut + ..." (leer = nichts)
@@ -48,12 +77,21 @@ struct CoopModData {
     std::vector<std::string> heroPrefix;   // u197 (P207): "heroVars" mit * am Ende (nur die Vorsilbe)
     std::vector<std::string> deltaExact;   // u199 (P213): "deltaVars" ohne *
     std::vector<std::string> deltaPrefix;  // u199 (P213): "deltaVars" mit * am Ende (nur die Vorsilbe)
+    std::vector<std::string> maskExact;    // u299 (NB3): "maskVars" ohne *, gross, sortiert
+    std::vector<std::string> maskPrefix;   // u299 (NB3): "maskVars" mit * am Ende (nur die Vorsilbe)
     std::vector<std::string> startExact;   // u207 (P241): "startVars" ohne *
     std::vector<std::string> startPrefix;  // u207 (P241): "startVars" mit * am Ende (nur die Vorsilbe)
     std::vector<std::string> zsExact;      // u199 (P221): "heroStates" ohne *
     std::vector<std::string> zsPrefix;     // u199 (P221): "heroStates" mit * am Ende (nur die Vorsilbe)
     std::map<std::string, std::string> worldVars;   // u200 (P224): "worldVars" Name -> Welt (beides gross)
     std::vector<std::string> vobSync;               // u201 (P226): "vobSync" Objektnamen (gross, sortiert)
+    std::vector<std::string> npcVars;               // u299 (NB6): "npcVars" Skriptkonstanten der Zusatzwerte je NPC (gross, sortiert)
+    std::vector<std::string> joinVars;              // u299 (NB6): "joinVars" Ganzzahlen wie ein Gildenbeitritt (gross, sortiert)
+    std::vector<std::string> heroFiles;             // u299 (NB6): "heroFiles" Dateien des eigenen Helden (gross, sortiert)
+    std::vector<std::string> worldFuncs;            // u299 (NB10): "worldFuncs" Skriptfunktionen der Mod, die die Welt veraendern (gross, sortiert)
+    std::vector<std::string> missionItems;          // u299 (NB17): "missionItems" echte Quest-Gegenstaende (gross, sortiert)
+    std::string startFlag;                          // u299 (NB6): "startFlag" Merker des Startgespraechs der Mod (gross)
+    std::string saveFlag;                           // u299 (NB6): "saveFlag" Merker gegen das Speichern (gross)
     std::string testWorld;                          // u275 (P347): "testWorld" Welt fuer den Coop-Test (gross)
     json configDefaults = json::object();  // "configDefaults" (nur "coop..."-Schalter)
     std::vector<std::string> notes;        // "notes"
@@ -83,6 +121,67 @@ static std::string CoopModUpperTrim(const std::string& in) {
     for (char& c : s)
         c = (char)toupper((unsigned char)c);
     return s;
+}
+
+// u299 (NB10): einen "worldFuncs"-Eintrag zerlegen. Format: NAME(S[IFNK]|[SIFNK])[:HOST|:TRUHE] - Name, in Klammern ein Buchstabe je
+// Parameter, nach einem "|" die Parameter, die beim Erkennen gleicher Ereignisse nicht mitzaehlen; der Zusatz steht hinter der Klammer.
+// false bei: leerem Namen, fremden Zeichen im Namen, fehlenden Klammern, fremden Buchstaben, mehr als 8 Parametern, mehr als einem N,
+// mehr als einem "|", fremdem Zusatz, Text nach dem Zusatz. Leere Klammern (NAME()) sind erlaubt.
+static bool CoopModWorldFuncParse(const std::string& text, CoopModWorldFunc& f) {
+    const std::string s = CoopModUpperTrim(text);
+    f = CoopModWorldFunc();
+    if (s.empty())
+        return false;
+    const size_t kl = s.find('(');
+    if (kl == std::string::npos || kl == 0)
+        return false;
+    const std::string name = s.substr(0, kl);
+    for (char c : name)
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'))
+            return false;
+    const size_t sch = s.find(')', kl);
+    if (sch == std::string::npos)
+        return false;
+    const std::string innen = s.substr(kl + 1, sch - kl - 1), rest = s.substr(sch + 1);
+    bool host = false, truhe = false;
+    if (!rest.empty()) {
+        if (rest == ":HOST")
+            host = true;
+        else if (rest == ":TRUHE")
+            truhe = true;
+        else
+            return false;   // anderer Zusatz oder Text danach
+    }
+    std::string mit, ohne;
+    const size_t pipe = innen.find('|');
+    if (pipe != std::string::npos) {
+        if (innen.find('|', pipe + 1) != std::string::npos)
+            return false;   // mehr als ein "|"
+        mit = innen.substr(0, pipe);
+        ohne = innen.substr(pipe + 1);
+    }
+    else
+        mit = innen;
+    const std::string alle = mit + ohne;
+    if (alle.size() > 8)
+        return false;
+    int nN = 0;
+    for (char c : alle) {
+        if (c == 'S' || c == 'I' || c == 'F' || c == 'K')
+            continue;
+        if (c == 'N')
+            nN++;
+        else
+            return false;
+    }
+    if (nN > 1)
+        return false;
+    f.name = name;
+    f.sig = alle;
+    f.zaehlt = (int)mit.size();
+    f.host = host;
+    f.truhe = truhe;
+    return true;
 }
 
 // Ein Profil im Dateiformat lesen und in d ergaenzen. false (mit err) bei kaputtem JSON, keinem Objekt oder fremder Engine - dann
@@ -122,15 +221,16 @@ static bool CoopModParse(const std::string& text, const std::string& what, CoopM
             else
                 d.warnings.push_back(what + ": \"name\" ist kein Text - uebergangen");
         }
-        else if (k == "perPcVars" || k == "heroVars" || k == "deltaVars" || k == "heroStates" || k == "startVars") {   // u197 (P207), u199 (P213, P221), u207 (P241)
+        else if (k == "perPcVars" || k == "heroVars" || k == "deltaVars" || k == "heroStates" || k == "startVars" ||
+            k == "maskVars") {   // u197 (P207), u199 (P213, P221), u207 (P241), u299 (NB3)
             if (!v.is_array()) {
                 d.warnings.push_back(what + ": \"" + k + "\" ist keine Liste [ ... ] - uebergangen");
                 continue;
             }
             std::vector<std::string>& exact = k == "heroVars" ? d.heroExact : k == "deltaVars" ? d.deltaExact : k == "heroStates" ? d.zsExact :
-                k == "startVars" ? d.startExact : d.perPcExact;
+                k == "startVars" ? d.startExact : k == "maskVars" ? d.maskExact : d.perPcExact;   // u299 (NB3)
             std::vector<std::string>& prefix = k == "heroVars" ? d.heroPrefix : k == "deltaVars" ? d.deltaPrefix : k == "heroStates" ? d.zsPrefix :
-                k == "startVars" ? d.startPrefix : d.perPcPrefix;
+                k == "startVars" ? d.startPrefix : k == "maskVars" ? d.maskPrefix : d.perPcPrefix;   // u299 (NB3)
             for (const json& x : v) {
                 if (!x.is_string()) {
                     d.warnings.push_back(what + ": Eintrag in \"" + k + "\" ist kein Text - uebergangen");
@@ -149,19 +249,63 @@ static bool CoopModParse(const std::string& text, const std::string& what, CoopM
                     prefix.push_back(s.substr(0, star));
             }
         }
-        else if (k == "vobSync") {   // u201 (P226)
+        else if (k == "vobSync" || k == "npcVars" || k == "joinVars" || k == "heroFiles" || k == "missionItems") {   // u201 (P226), u299 (NB6, NB17)
             if (!v.is_array()) {
-                d.warnings.push_back(what + ": \"vobSync\" ist keine Liste [ ... ] - uebergangen");
+                d.warnings.push_back(what + ": \"" + k + "\" ist keine Liste [ ... ] - uebergangen");
                 continue;
             }
             for (const json& x : v) {
                 const std::string s = x.is_string() ? CoopModUpperTrim(x.get<std::string>()) : std::string();
                 if (s.empty() || s.find('*') != std::string::npos) {
-                    d.warnings.push_back(what + ": Eintrag in \"vobSync\" ungueltig (ganzer Objektname als Text) - uebergangen");
+                    d.warnings.push_back(what + ": Eintrag in \"" + k + "\" ungueltig (ganzer Name als Text) - uebergangen");
                     continue;
                 }
-                d.vobSync.push_back(s);
+                if (k == "heroFiles") {   // u299 (NB6): nur ein Dateiname, kein Pfad
+                    if (s.find('\\') != std::string::npos || s.find('/') != std::string::npos || s.find(':') != std::string::npos ||
+                        s.find("..") != std::string::npos || s.size() < 5 || s.compare(s.size() - 4, 4, ".SAV")) {
+                        d.warnings.push_back(what + ": Eintrag in \"heroFiles\" ungueltig (Dateiname ohne Pfad, mit Endung .SAV) - uebergangen");
+                        continue;
+                    }
+                    d.heroFiles.push_back(s);
+                    continue;
+                }
+                if (k == "npcVars")
+                    d.npcVars.push_back(s);
+                else if (k == "joinVars")
+                    d.joinVars.push_back(s);
+                else if (k == "missionItems")   // u299 (NB17)
+                    d.missionItems.push_back(s);
+                else
+                    d.vobSync.push_back(s);
             }
+        }
+        else if (k == "worldFuncs") {   // u299 (NB10)
+            if (!v.is_array()) {
+                d.warnings.push_back(what + ": \"worldFuncs\" ist keine Liste [ ... ] - uebergangen");
+                continue;
+            }
+            for (const json& x : v) {
+                if (!x.is_string()) {
+                    d.warnings.push_back(what + ": Eintrag in \"worldFuncs\" ist kein Text - uebergangen");
+                    continue;
+                }
+                const std::string s = x.get<std::string>();
+                CoopModWorldFunc f;
+                if (!CoopModWorldFuncParse(s, f)) {
+                    d.warnings.push_back(what + ": \"" + s + "\" in \"worldFuncs\" ungueltig - uebergangen");
+                    continue;
+                }
+                d.worldFuncs.push_back(CoopModUpperTrim(s));
+            }
+        }
+        else if (k == "startFlag" || k == "saveFlag") {   // u299 (NB6)
+            const std::string s = v.is_string() ? CoopModUpperTrim(v.get<std::string>()) : std::string();
+            if (s.empty() || s.find('*') != std::string::npos)
+                d.warnings.push_back(what + ": \"" + k + "\" ist kein Name als Text (ohne *) - uebergangen");
+            else if (k == "startFlag")
+                d.startFlag = s;
+            else
+                d.saveFlag = s;
         }
         else if (k == "testWorld") {   // u275 (P347)
             const std::string s = v.is_string() ? CoopModUpperTrim(v.get<std::string>()) : std::string();
@@ -228,13 +372,17 @@ static unsigned CoopModFnv(const std::string& s) {
 // Listen ordnen, doppelte weg, Pruefsumme ueber alle Daten (gleiche Daten in anderer Reihenfolge = gleiche Pruefsumme, ausser "notes")
 static void CoopModFinish(CoopModData& d) {
     for (std::vector<std::string>* v : { &d.perPcExact, &d.perPcPrefix, &d.heroExact, &d.heroPrefix, &d.deltaExact, &d.deltaPrefix,
-        &d.startExact, &d.startPrefix, &d.zsExact, &d.zsPrefix, &d.vobSync }) {
+        &d.startExact, &d.startPrefix, &d.zsExact, &d.zsPrefix, &d.maskExact, &d.maskPrefix, &d.vobSync, &d.npcVars, &d.joinVars,   // u299 (NB3)
+        &d.heroFiles, &d.worldFuncs, &d.missionItems }) {   // u299 (NB6), u299 (NB10), u299 (NB17)
         std::sort(v->begin(), v->end());
         v->erase(std::unique(v->begin(), v->end()), v->end());
     }
     if (d.perPcExact.empty() && d.perPcPrefix.empty() && d.heroExact.empty() && d.heroPrefix.empty() && d.deltaExact.empty() &&
-        d.deltaPrefix.empty() && d.startExact.empty() && d.startPrefix.empty() && d.zsExact.empty() && d.zsPrefix.empty() && d.worldVars.empty() &&
-        d.vobSync.empty() && d.configDefaults.empty() && d.notes.empty()) {
+        d.deltaPrefix.empty() && d.startExact.empty() && d.startPrefix.empty() && d.zsExact.empty() && d.zsPrefix.empty() &&
+        d.maskExact.empty() && d.maskPrefix.empty() && d.worldVars.empty() &&   // u299 (NB3)
+        d.vobSync.empty() && d.npcVars.empty() && d.joinVars.empty() && d.heroFiles.empty() && d.worldFuncs.empty() &&   // u299 (NB10)
+        d.missionItems.empty() && d.startFlag.empty() && d.saveFlag.empty() &&   // u299 (NB6), u299 (NB17)
+        d.configDefaults.empty() && d.notes.empty()) {
         d.stamp = 0;
         return;
     }
@@ -261,6 +409,13 @@ static void CoopModFinish(CoopModData& d) {
         for (const std::string& s : d.deltaPrefix)
             all += s + "*,";
     }
+    if (!d.maskExact.empty() || !d.maskPrefix.empty()) {   // u299 (NB3): nur mit Bitmasken - aeltere Kennungen bleiben gleich
+        all += "|mask:";
+        for (const std::string& s : d.maskExact)
+            all += s + ",";
+        for (const std::string& s : d.maskPrefix)
+            all += s + "*,";
+    }
     if (!d.startExact.empty() || !d.startPrefix.empty()) {   // u207 (P241): nur mit Ablauf-Zaehlern - aeltere Kennungen bleiben gleich
         all += "|start:";
         for (const std::string& s : d.startExact)
@@ -283,6 +438,37 @@ static void CoopModFinish(CoopModData& d) {
     if (!d.vobSync.empty()) {   // u201 (P226)
         all += "|vob:";
         for (const std::string& s : d.vobSync)
+            all += s + ",";
+    }
+    if (!d.npcVars.empty()) {   // u299 (NB6): nur mit Zusatzwerten je NPC - aeltere Kennungen bleiben gleich
+        all += "|npcv:";
+        for (const std::string& s : d.npcVars)
+            all += s + ",";
+    }
+    if (!d.joinVars.empty()) {   // u299 (NB6): nur mit Beitritts-Werten - aeltere Kennungen bleiben gleich
+        all += "|join:";
+        for (const std::string& s : d.joinVars)
+            all += s + ",";
+    }
+    if (!d.heroFiles.empty()) {   // u299 (NB6): nur mit Dateien des Helden - aeltere Kennungen bleiben gleich
+        all += "|hfile:";
+        for (const std::string& s : d.heroFiles)
+            all += s + ",";
+    }
+    if (!d.startFlag.empty()) {   // u299 (NB6)
+        all += "|startflag:" + d.startFlag;
+    }
+    if (!d.saveFlag.empty()) {   // u299 (NB6)
+        all += "|saveflag:" + d.saveFlag;
+    }
+    if (!d.worldFuncs.empty()) {   // u299 (NB10): nur mit Weltfunktionen - aeltere Kennungen bleiben gleich
+        all += "|wf:";
+        for (const std::string& s : d.worldFuncs)
+            all += s + ",";
+    }
+    if (!d.missionItems.empty()) {   // u299 (NB17): nur mit eigener Liste - aeltere Kennungen bleiben gleich
+        all += "|mi:";
+        for (const std::string& s : d.missionItems)
             all += s + ",";
     }
     d.stamp = CoopModFnv(all);

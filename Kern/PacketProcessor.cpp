@@ -6,6 +6,12 @@ namespace GOTHIC_ENGINE {
     void CoopWpHostFeed(const json& j);                            // u33: CoopWorldProcess.cpp - Figur-Pakete an den Weltprozess (u38: auch Client)
     void CoopTempoReceive(json& e, const std::string& id);         // u181: CoopTempo.cpp
     void CoopLiegenEmpfangen(json& e, const std::string& id);      // u282 (P363): ReviveFriendLoop.cpp
+    void CoopNbFlaecheEmpfangen(const json& e, const std::string& id);   // u301 (NB24): Mods\ModNewBalanceFlaeche.cpp
+    void CoopNbEpEmpfangen(const json& e, const std::string& id);   // u301 (NB25): Mods\ModNewBalanceEp.cpp
+    void CoopNbTodEmpfangen(const json& e, const std::string& id);   // u303 (NB39): Mods\ModNewBalanceZaehler.cpp
+    void CoopNbEinstEmpfangen(const json& e, const std::string& id);   // u301 (NB23): Mods\ModNewBalanceEinst.cpp
+    void CoopNbKroneEmpfangen(const json& e, const std::string& id);   // u302 (NB37): Mods\ModNewBalanceKrone.cpp
+    void CoopNbWirkungEmpfangen(json& e, const std::string& id);   // u299 (NB13): Mods\ModNewBalance.cpp
 
     // u198 (P209): Der Host spielt ein anderes Spiel (andere Engine oder Mod, CoopGameMismatch in CoopCore.cpp) - Verbindung beenden,
     // bevor sein Stand kommt (im Spiel hier, im Hauptmenue CoopMenuLobby.cpp). Nachfolgende Pakete verwirft die Paketschleife,
@@ -114,6 +120,15 @@ namespace GOTHIC_ENGINE {
             CoopLiegenEmpfangen(e, id);
             return;
         }
+        if (type == SYNC_NB) {   // u299 (NB13): Einfrieren/Betaeuben eines NPC (Mods\ModNewBalance.cpp)
+            CoopNbWirkungEmpfangen(e, id);
+            CoopNbEinstEmpfangen(e, id);   // u301 (NB23): Einstellungen der Mod
+            CoopNbFlaecheEmpfangen(e, id);   // u301 (NB24): Flaechenangriff eines Bosses
+            CoopNbEpEmpfangen(e, id);   // u301 (NB25): Quest-Erfahrung ausserhalb von Gespraechen
+            CoopNbTodEmpfangen(e, id);   // u303 (NB39): Zaehler aus Todesskripten
+            CoopNbKroneEmpfangen(e, id);   // u302 (NB37): Eiskrone, Zepter, Schlaeferhelm
+            return;
+        }
         if (CoopWorldSyncHandles(type)) {
             CoopWorldSyncReceive(e, id);
             return;
@@ -177,8 +192,10 @@ namespace GOTHIC_ENGINE {
                 for (auto& n : BroadcastNpcs)
                     if (n.second)
                         n.second->Reinit();
-            if (ClientThread && !ServerThread && id == "HOST")
+            if (ClientThread && !ServerThread && id == "HOST") {
                 CoopWorldSyncRequestAgain();   // der Host fuehrt den Bestand dieser Welt - Truhen, Gegenstaende, NPC-Stand neu holen
+                CoopNamenNeuFragen("der Host kam in diese Welt");   // u306 (P464)
+            }
         }
 
         if (npcToSync == NULL) {

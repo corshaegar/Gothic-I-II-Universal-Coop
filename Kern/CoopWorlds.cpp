@@ -109,6 +109,7 @@ namespace GOTHIC_ENGINE {
         bool announce = false;       // Meldung offen
         bool hasPos = false;         // u39: letzte Lage aus SYNC_POS/INIT_NPC - auch aus einer anderen Welt (Teleport ueber Welten)
         float pos[3] = { 0.f, 0.f, 0.f };
+        int gilde = 0;   // u303 (NB38)
     };
     static std::map<std::string, CoopPeerWorld> CoopPeerWorlds;   // Spieler (HOST, FRIEND_n) -> zuletzt gemeldete Welt
 
@@ -163,6 +164,8 @@ namespace GOTHIC_ENGINE {
                     p.file = e["wn"].get<std::string>();
                 if (e.contains("nickname") && e["nickname"].is_string() && !e["nickname"].get<std::string>().empty())
                     p.nick = e["nickname"].get<std::string>();
+                if (e.contains("hg") && e["hg"].is_number_integer())   // u303 (NB38): Gilde des Helden
+                    p.gilde = e["hg"].get<int>();
             }
             if ((type == SYNC_POS || type == INIT_NPC) && e.contains("x") && e["x"].is_number() && e.contains("y") && e["y"].is_number() &&
                 e.contains("z") && e["z"].is_number()) {   // u39: fuer den Teleport ueber Welten
@@ -200,6 +203,15 @@ namespace GOTHIC_ENGINE {
             if (kv.second.key && kv.second.key != mine)
                 out.push_back(CoopWorldsWho(kv.first, kv.second) + ": " +
                     (kv.second.file.empty() ? std::string(CoopTr("andere Welt", "other world")) : CoopWorldShow(kv.second.file)));
+        return out;
+    }
+
+    // u303 (NB38): Gilden aller Mitspieler, die eine gemeldet haben (ohne 0)
+    std::set<int> CoopPeerGilden() {
+        std::set<int> out;
+        for (auto& kv : CoopPeerWorlds)
+            if (kv.second.gilde)
+                out.insert(kv.second.gilde);
         return out;
     }
 
@@ -308,7 +320,44 @@ namespace GOTHIC_ENGINE {
             !IsLoadingLevel && (!PlayerNpcs.empty() || !CoopPeerWorlds.empty());
     }
 
+    // u299 (NB17): Einen Wechsel in die Welt, in der der Held schon ist, vertraegt Gothic nicht: oCGame::ChangeLevel (0x006C7290) raeumt die Welt
+    // samt Landschaft ab, LoadWorld_novt (0x006C90B0) laedt die Landschaft bei gleichem Namen aber nicht neu - danach zeichnet der Renderer
+    // freigegebene Flaechen (Absturz im ersten Lauf mit New Balance, SaveBoost: "NEWWORLD -> NEWWORLD", 0 statt 1068654 Flaechen). Dann stellt
+    // der Coop nur den Helden an den Startpunkt. Allgemein (G1/G2)
+    static bool CoopWcSchonDa(const std::string& level, const std::string& start) {
+        if (!CoopWcInTarget(level))
+            return false;
+        zCWorld* w = ogame ? ogame->GetGameWorld() : NULL;
+        zCWaypoint* wp = w && w->wayNet && !start.empty() ? w->wayNet->GetWaypoint(zSTRING(start.c_str())) : NULL;
+        if (wp && player) {
+            player->SetCollDet(FALSE);
+            player->SetPositionWorld(wp->GetPositionWorld());
+            player->SetCollDet(TRUE);
+        }
+        CoopWorldsLog("Weltwechsel nach %s: der Held ist schon dort - kein Weltwechsel, %s", level.c_str(),
+            wp ? ("er steht jetzt an " + start).c_str() : "er bleibt, wo er ist");
+        return true;
+    }
+
+    std::string CoopGestaltName();                // CoopGestalt.cpp
+    bool CoopGestaltEnden(const char* wofuer);    // u304 (P458): CoopGestalt.cpp
+
+    static bool CoopWcVerwandelt() {
+        return CoopHeroSwapped() || !CoopGestaltName().empty();
+    }
+
     static void CoopWcGo(const std::string& level, const std::string& start) {
+        if (CoopWcSchonDa(level, start))   // u299 (NB17)
+            return;
+        if (CoopWcVerwandelt()) {   // u304 (P458): erst muss der Held wieder er selbst sein, dann geht es wie beim Mitkommen (CoopWcFollowPulse)
+            CoopWcFollowNow = CoopWcFollow();
+            CoopWcFollowNow.on = true;
+            CoopWcFollowNow.level = level;
+            CoopWcFollowNow.start = start;
+            CoopWcFollowNow.by = MyNickname.ToChar();
+            CoopWcFollowNow.since = CurrentMs - 2000;
+            return;
+        }
         CoopWcPass++;
         ogame->TriggerChangeLevel(zSTRING(level.c_str()), zSTRING(start.c_str()));
         CoopWcPass--;
@@ -328,6 +377,8 @@ namespace GOTHIC_ENGINE {
     // Wechsel ueber oCGame::TriggerChangeLevel (Uebergang, Mitkommen, Testlauf, Teleport ueber Welten), nicht im Weltprozess.
     // Abschaltbar: GothicCoopConfig.json "coopEnterTakeState": false. Merkliste nach jedem Laden eines Spielstands leer.
     int CoopSaveSyncEnterSave(const std::string& world, const std::string& from, std::string& why);   // CoopSaveSync.cpp
+    bool CoopSaveSyncBeschaeftigt();                       // u299 (NB20): CoopSaveSync.cpp - eine Sicherung bzw. Uebernahme laeuft
+    bool CoopSaveSyncModVerbietet(std::string& why);       // CoopSaveSync.cpp
     int CoopSaveSyncEnterState(std::string& note);
 
     struct CoopSeen {
@@ -371,6 +422,8 @@ namespace GOTHIC_ENGINE {
         std::string level, start, from, who, file;
         bool there = false;
         long long since = 0;
+        bool warten = false;       // u299 (NB20): erst muss eine laufende Sicherung fertig sein bzw. die Mod das Speichern wieder erlauben
+        long long freiSeit = 0;    // u299 (NB20): seit wann keine Sicherung mehr laeuft
     };
     static CoopEnter CoopEnterNow;
     static int CoopEnterPass = 0;
@@ -406,7 +459,12 @@ namespace GOTHIC_ENGINE {
         const std::string file = bestFile.empty() ? level : bestFile;
         std::string why;
         const int slot = CoopSaveSyncEnterSave(file, best, why);
-        if (slot < 0) {
+        // u299 (NB20, kurzer Lauf 25.12.: "gemeinsame Sicherung jetzt nicht (eine Sicherung bzw. Uebernahme laeuft gerade), eigener Stand gilt" - in der
+        // Welt des Partners fehlte, was er dort getan hatte): mit New Balance dauert jede Uebertragung 6 bis 8 s, und die Mod verbietet das
+        // Speichern bei Gegnern in der Naehe im Sekundentakt. Der Wechsel wartet darauf (hoechstens 30 s bzw. 3 s), statt den alten Stand zu nehmen
+        std::string verbot;
+        const bool warten = slot < 0 && (CoopSaveSyncBeschaeftigt() || CoopSaveSyncModVerbietet(verbot));
+        if (slot < 0 && !warten) {
             CoopWorldsLog("Betreten %s: %s %s - gemeinsame Sicherung jetzt nicht (%s), eigener Stand gilt", file.c_str(), who.c_str(),
                 there ? "ist dort" : "war zuletzt dort", why.c_str());
             return true;
@@ -420,6 +478,9 @@ namespace GOTHIC_ENGINE {
         CoopEnterNow.file = file;
         CoopEnterNow.there = there;
         CoopEnterNow.since = CurrentMs;
+        CoopEnterNow.warten = warten;   // u299 (NB20)
+        if (warten)
+            CoopWorldsLog("Betreten %s: %s - der Wechsel wartet darauf (NB20)", file.c_str(), why.c_str());
         ChatLog(string::Combine(there ? CoopTr("%s ist in %s - hole erst seinen Stand dieser Welt (gemeinsame Sicherung) ...",
             "%s is in %s - fetching their state of this world first (shared save) ...") :
             CoopTr("%s war zuletzt in %s - hole erst seinen Stand dieser Welt (gemeinsame Sicherung) ...",
@@ -439,8 +500,37 @@ namespace GOTHIC_ENGINE {
         CoopEnter& e = CoopEnterNow;
         if (!e.on)
             return;
+        static long long selbstMs = 0;   // u304 (P458): waehrend des Wartens verwandelt - gewechselt wird nur als er selbst
+        if (CoopWcVerwandelt() && CurrentMs >= selbstMs + 1000) {
+            CoopGestaltEnden("Weltwechsel");
+            selbstMs = CurrentMs;
+        }
+        if (selbstMs && CurrentMs < selbstMs + 700)
+            return;
         std::string note;
-        const int st = CoopSaveSyncEnterState(note);
+        int st = 0;
+        if (e.warten) {   // u299 (NB20)
+            const int slot = CoopSaveSyncEnterSave(e.file, e.from, note);
+            if (slot >= 0) {
+                CoopWorldsLog("Betreten %s: nach %.1f s frei - gemeinsame Sicherung in Slot %d, dann seine Weltdatei (NB20)", e.file.c_str(),
+                    (CurrentMs - e.since) / 1000.0, slot);
+                e.warten = false;
+                e.since = CurrentMs;
+                note = CoopTr("speichere", "saving");
+            }
+            else {
+                const bool laeuft = CoopSaveSyncBeschaeftigt();
+                if (laeuft || !e.freiSeit)
+                    e.freiSeit = CurrentMs;
+                if (laeuft ? CurrentMs - e.since > 30000 : CurrentMs - e.freiSeit > 3000)
+                    st = -1;
+                else
+                    note = laeuft ? CoopTr("warte auf die laufende Sicherung", "waiting for the running backup") :
+                        CoopTr("warte auf die Erlaubnis zum Speichern", "waiting for permission to save");
+            }
+        }
+        else
+            st = CoopSaveSyncEnterState(note);
         if (st == 0 && CurrentMs < e.since + 150000) {
             zSTRING font = screen->GetFontName();
             const zCOLOR color = screen->fontColor;
@@ -462,6 +552,13 @@ namespace GOTHIC_ENGINE {
                 st == 0 ? "Zeit um" : note.c_str());
             ChatLog(string::Combine(CoopTr("Stand von %s nicht geholt - du betrittst die Welt mit deinem eigenen Stand.",
                 "Could not fetch %s's state - you enter the world with your own state."), string(e.who.c_str())), zCOLOR(255, 200, 80, 255));
+        }
+        if (CoopWcSchonDa(e.level, e.start))   // u299 (NB17)
+            return;
+        if (CoopWcVerwandelt()) {   // u304 (P458): liess sich nicht beenden
+            ChatLog(CoopTr("Weltwechsel abgebrochen - verwandelt geht das nicht.", "World change cancelled - not possible while transformed."), zCOLOR(255, 200, 80, 255));
+            CoopWorldsLog("Weltwechsel nach %s nicht ausgefuehrt (verwandelt, P458)", e.level.c_str());
+            return;
         }
         CoopEnterPass++;
         CoopWcPass++;
@@ -531,6 +628,20 @@ namespace GOTHIC_ENGINE {
         screen->Print(4096 - screen->FontSize(t) / 2, y, t);
     }
 
+    // alle zusammen: Mitspieler benachrichtigen und selbst wechseln (Abfrage bestaetigt; u302 NB35: auch der Testlauf mit -coopziel)
+    static void CoopWcAlle(const std::string& level, const std::string& start) {
+        json j;
+        j["type"] = SYNC_WORLD_CHANGE;
+        j["id"] = MyselfId.ToChar();
+        j["lvl"] = level;
+        j["sp"] = start;
+        j["nick"] = std::string(MyNickname.ToChar());
+        CoopTraceCount(TRACE_SENT, SYNC_WORLD_CHANGE);
+        ReadyToSendJsons.enqueue(j);
+        CoopWorldsLog("Weltwechsel nach %s bestaetigt - Mitspieler kommen mit", level.c_str());
+        CoopWcGo(level, start);
+    }
+
     static void CoopWcAskPulse() {
         CoopWcAsk& a = CoopWcAskNow;
         if (!a.on)
@@ -556,16 +667,7 @@ namespace GOTHIC_ENGINE {
         }
         if (yes) {
             a.on = false;
-            json j;
-            j["type"] = SYNC_WORLD_CHANGE;
-            j["id"] = MyselfId.ToChar();
-            j["lvl"] = a.level;
-            j["sp"] = a.start;
-            j["nick"] = std::string(MyNickname.ToChar());
-            CoopTraceCount(TRACE_SENT, SYNC_WORLD_CHANGE);
-            ReadyToSendJsons.enqueue(j);
-            CoopWorldsLog("Weltwechsel nach %s bestaetigt - Mitspieler kommen mit", a.level.c_str());
-            CoopWcGo(a.level, a.start);
+            CoopWcAlle(a.level, a.start);
             return;
         }
         // Abfrage in der Bildmitte
@@ -598,13 +700,18 @@ namespace GOTHIC_ENGINE {
         const bool menu = zCMenu::GetActive() != NULL;
         oCInformationManager& im = oCInformationManager::GetInformationManager();
         const bool dialog = !im.IsDone || IsPlayerTalkingWithAnybody();
-        if (CurrentMs < f.since + 2000 || menu || dialog || player->IsDead() || (f.exitMs && CurrentMs < f.exitMs + 700)) {
+        const bool verwandelt = CoopWcVerwandelt();   // u304 (P458)
+        if (CurrentMs < f.since + 2000 || menu || dialog || player->IsDead() || verwandelt || (f.exitMs && CurrentMs < f.exitMs + 700)) {
             if (dialog && !f.dialogSince)
                 f.dialogSince = CurrentMs;
             else if (dialog && !f.exitMs && CurrentMs > f.dialogSince + 15000) {
                 im.Exit();   // wie vor einem Ladevorgang (CoopSaveSync.cpp, v90)
                 f.exitMs = CurrentMs;
                 CoopWorldsLog("Weltwechsel: Dialog nach 15 s beendet");
+            }
+            else if (verwandelt && !dialog && !menu && !player->IsDead() && CurrentMs >= f.since + 2000 && CurrentMs >= f.exitMs + 1000) {   // u304 (P458)
+                CoopGestaltEnden("Weltwechsel");
+                f.exitMs = CurrentMs;
             }
             zSTRING font = screen->GetFontName();
             const zCOLOR color = screen->fontColor;

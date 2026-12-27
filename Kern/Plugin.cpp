@@ -111,8 +111,10 @@ namespace GOTHIC_ENGINE {
         }
         CoopSettingsRefresh(true);   // v55: Gothic.ini [GOTHICCOOP] (COOP-Menue) vor der json
         OthelloCompatLog("%s, gebaut %s", CoopVersionName().c_str(), CoopBuildStamp().c_str());   // v58: Bauzeit im Log
+        CoopSpeicherStart();   // u304 (P459): Adressraum und Stapel je Faden
         CoopModulesReport();   // u3: welche Module in dieser Engine nicht laufen
         CoopModsInit();        // u187: Mod-Profil (Mods\CoopMods.cpp, docs\MODULE.md)
+        CoopHookFrontPulse("Start");   // u299 (NB2): Coop-Haken vor die Ersatzfunktionen der Mod (New Balance)
         CoopZeigerFix("Start");   // u246 (P293): Zeiger-Pruefungen der Skripte, die ueber 2 GB versagen (CoopZeiger.cpp)
         if (!CoopScriptSetLog.empty())
             OthelloCompatLog("%s", CoopScriptSetLog.c_str());   // u195 (P204)
@@ -347,6 +349,7 @@ namespace GOTHIC_ENGINE {
         GameStatsLoop();
         PacketProcessorLoop();
         fp.abschnitt(0);          // Netz
+        CoopWeltStoffPuls();      // u298b (P454): Diagnose, nur mit -coopweltstoff
         CoopSlotGuardPulse();     // u88 (P112): geloeschte Gegenstaende in NPC-Slots austragen, bevor die Engine sie anfasst (Helpers.cpp)
         CoopNpcLagePulse();       // u164 (P171): NPCs mit ungueltiger Lage (NaN) an ihren Ort setzen (Helpers.cpp)
         DamageProcessorLoop();
@@ -369,6 +372,7 @@ namespace GOTHIC_ENGINE {
         fp.abschnitt(4);          // Test
         fp.abschnitt(5);          // Testinstanz
         CoopEnsureHookOrder();
+        CoopHookFrontPulse("im Spiel");   // u299 (NB2): Coop-Haken vor die Ersatzfunktionen der Mod (New Balance)
         {   // u170 (P177): LeGo-Haken vor GT - kopierten GT-Sprung versetzen (CoopAudit.cpp)
             static long long nextLego = 0;
             if (CurrentMs >= nextLego) {
@@ -397,6 +401,7 @@ namespace GOTHIC_ENGINE {
 
         PluginState = "Worlds";
         CoopWorldsPulse();    // u29: getrennte Welten - Meldungen, wer wo ist
+        CoopGildenweltPulse();   // u303 (NB38, P442)
         CoopWorldChangePulse();   // u32: gemeinsamer Weltwechsel - Abfrage beim Ausloeser, Nachholen beim Partner
         PluginState = "WorldProcess";
         CoopWpHostPulse();    // u33: Weltprozess (Host) - Auftrag, Meldungen, Uhrzeit, Mitspieler verfolgen
@@ -424,6 +429,7 @@ namespace GOTHIC_ENGINE {
         if (!IsCoopPaused) {
             PluginState = "PulseMyself";
             if (Myself) {
+                CoopGestaltPulse();   // u301 (NB26): verwandelt - Myself folgt dem player
                 Myself->Pulse();
                 Myself->PackUpdate();
             }
@@ -585,17 +591,22 @@ namespace GOTHIC_ENGINE {
             n->GetHomeWorld() == (zCWorld*)ogame->GetGameWorld() ? "diese" : "andere/keine");
     }
 
+    void CoopNbKroneSpeichern(bool vorher);   // u302 (NB37): Mods\ModNewBalanceKrone.cpp
+
     void Game_SaveBegin() {
         CoopSaveSyncOnSaveBegin();   // u227 (P270): Partner speichert gleichzeitig mit (SAVE_REQ schon jetzt)
+        CoopLootSaveBegin();         // u302 (P432): Umpacken der Inventare ist kein Pluendern
         CoopCamSuspendForSave();   // v44 (Vollbild-Kamera, Sperr-Bit +0x79C); v48: tut nichts mehr
         IsSavingGame = true;
         CoopDiffHpSaveBegin();     // v70: NPCs mit skalierten HP vor dem Speichern auf den Grundwert
+        CoopNbKroneSpeichern(true);    // u302 (NB37, P441)
         CoopDiag6g("vor dem Speichern");   // u201 (Liste 6g)
     }
 
     void Game_SaveEnd() {
         CoopDiag6g("nach dem Speichern");   // u201 (Liste 6g)
         CoopDiffHpSaveEnd();       // v70: und wieder zurueck
+        CoopNbKroneSpeichern(false);   // u302 (NB37, P441)
 
         // u50 (P94): beim Levelwechsel speichert Gothic erst die alte Welt (Game_SaveBegin/End zwischen LoadBegin und LoadEnd) - die
         // Figuren nicht mehr in diese Welt einsetzen, sie wird gleich verworfen (Lauf 3: "Spawn HOST" mitten im Weltwechsel, ohne
@@ -641,12 +652,17 @@ namespace GOTHIC_ENGINE {
         CoopDiag6gNpc = NULL;        // u203: Zeiger in die alte Welt (u202 meldete danach einen anderen NPC an derselben Adresse)
         IsLoadingLevel = true;
         CoopWorldsLoadBegin();   // u29: eigener Weltschluessel nach dem Laden neu
+        CoopWeltStoffLadenBeginnt();   // u298b (P454): Diagnose
         CoopWorldChangeLoadBegin();   // u32: offene Weltwechsel-Abfrage verwerfen
         Myself = NULL;
     }
 
+    void CoopNbWeltGeladen();   // u299 (NB17): Mods\ModNewBalanceStrafe.cpp
+
     void LoadEnd() {
         CoopLegoFixPulse();   // u170 (P177): die Skripte des Mods haben beim Laden eingehakt - vor dem ersten Spielbild versetzen
+        CoopNbWeltGeladen();   // u299 (NB17): Strafe der Mod ruht, bis die Quest-Werte des Mitspielers da sind
+        CoopGestaltGeladen();   // u301 (NB26)
         if (ServerThread || ClientThread) {
             Myself = new LocalNpc(player, MyselfId);
         }
@@ -669,6 +685,7 @@ namespace GOTHIC_ENGINE {
         NpcToUniqueNameList.clear();
         NamesCounter.clear();
         NpcToFirstRoutineWp.clear();
+        NamenErstlaufFertig = false;   // u302 (NB36, P438)
         GameChat->Clear();
         LastNpcListRefreshTime = 0;
         LastUpdateListOfVisibleNpcs = 0;
@@ -693,11 +710,14 @@ namespace GOTHIC_ENGINE {
         CoopRemoveStrayHeroes("geladen");   // u39 (P81): Held aus der getauschten Weltdatei eines Mitspielers (CoopPlace.cpp)
         CoopHeroSymbolFixNow();             // u195 (P201): PC_HERO/HERO gleich auf den eigenen Helden (CoopDialogSync.cpp)
         CoopRefloorAfterLoad("geladen");    // u50 (P94): Kollisionsstand der alten Welt verwerfen (OthelloCompat.cpp)
+        CoopWeltStoffGeladen();             // u298b (P454): Diagnose
         CoopWorldsLoadEnd();     // u29: Schluessel der neuen Welt (Log)
         CoopTeleportAcrossLoadEnd();   // u48 (P90): Teleport ueber Welten - gleich an die letzte Lage des Mitspielers
         CoopLookApplyOwn("geladen");   // v55: gewaehltes Aussehen nach jedem Laden (sonst gilt das aus dem Spielstand)
         CoopLobbyAfterLoad();   // v40: Wartephase aus dem Hauptmenue beenden (Aussehen, keine Host-Uebernahme nach dem Verbinden)
     }
+
+    void CoopNewGameStandLoaded();   // u299 (NB8): CoopNewGame.cpp
 
     void Game_LoadEnd_SaveGame() {
         if (CoopWpIsWorld()) {   // u33: Weltprozess - eigenes LoadEnd, kein Coop-Laden (CoopWorldProcess.cpp)
@@ -725,6 +745,7 @@ namespace GOTHIC_ENGINE {
 
         CoopCodePtrLoadEnd();            // u211 (P247): Ikarus-Funktionszeiger des Spielstands auf den Code dieses Prozesses umrechnen
         CoopSaveSyncApplyHeroAtLoad();   // v24: eigener Held + Lage noch im Ladevorgang (kein sichtbarer Sprung)
+        CoopNewGameStandLoaded();        // u299 (NB8): der wartende Mitspieler hat den Stand des Hosts geladen
         CoopHeroSymbolFixNow();          // u195 (P201): nach dem Einsetzen des eigenen Helden
         CoopTruheLoadEnd(true);          // u97: Inhalt der Coop-Truhe aus dem Slot (Client: bis der Host-Stand kommt)
         CoopTalkLockAfterLoad();         // u216 (P253): Gespraechssperre des Helden aus dem Spielstand nach 10 s pruefen (CoopDialogWatch.cpp)

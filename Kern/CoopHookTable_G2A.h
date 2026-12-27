@@ -1,5 +1,5 @@
-// Generiert von tools\hooktable.py - nicht von Hand aendern (Quellen, G2-Addon-SDK, GT-Build Gothic2Coop-u297.dll).
-// 8600 Funktionsanfaenge, 91 GT-Haken, 508 von GT aufgerufene Engine-Funktionen.
+// Generiert von tools\hooktable.py - nicht von Hand aendern (Quellen, G2-Addon-SDK, GT-Build Gothic2Coop.dll).
+// 8600 Funktionsanfaenge, 98 GT-Haken, 549 von GT aufgerufene Engine-Funktionen.
 static const DWORD CoopFnStarts[] = {
     0x004010C0, 0x00401160, 0x00401550, 0x00401600, 0x00401D60, 0x00401EC0, 0x00401ED0, 0x00401EE0,
     0x00401F20, 0x00401F30, 0x00401F40, 0x00401F50, 0x00401F60, 0x00401F70, 0x00401F80, 0x00401F90,
@@ -1124,7 +1124,7 @@ static const CoopFnName CoopFnNames[] = {
     { 0x00420770, 0, "zCCSPlayer::GetPlayingGlobalCutscene" },
     { 0x00425790, 0, "CGameManager::ExitSession" },
     { 0x004292D0, 0, "CGameManager::Menu" },
-    { 0x0042A040, 0, "CGameManager::Read_Savegame" },
+    { 0x0042A040, 1, "CGameManager::Read_Savegame" },   // Ivk_CGameManager_Read_Savegame_Coop
     { 0x0042A2D0, 1, "CGameManager::Write_Savegame" },   // Ivk_CGameManager_Write_Savegame_Coop
     { 0x0042AAF0, 0, "CGameManager::MenuEnabled" },
     { 0x0042AD50, 1, "CGameManager::HandleEvent" },   // Ivk_CGameManager_HandleEvent_Coop
@@ -1146,6 +1146,8 @@ static const CoopFnName CoopFnNames[] = {
     { 0x00462390, 0, "zCOption::ReadInt" },
     { 0x004627E0, 0, "zCOption::ReadString" },
     { 0x00462950, 0, "zCOption::EntryExists" },
+    { 0x00462D10, 0, "zCOption::GetEntryByName" },
+    { 0x00463000, 0, "zCOption::GetSectionByName" },
     { 0x004639D0, 0, "zSTRING::ToChar" },
     { 0x00465250, 0, "zCOption::GetDir" },
     { 0x00465260, 0, "zCOption::GetDirString" },
@@ -1168,9 +1170,19 @@ static const CoopFnName CoopFnNames[] = {
     { 0x00479B60, 0, "oCMag_Book::GetNoOfSpells" },
     { 0x00479BE0, 0, "oCMag_Book::GetSpellItem" },
     { 0x00479C00, 1, "oCMag_Book::GetSpellItem" },   // Ivk_oCMag_Book_GetSpellItemBySpell
+    { 0x00483D90, 0, "oCSpell::_GetClassDef" },
+    { 0x00483DD0, 0, "oCSpell::oCSpell_OnInit" },
+    { 0x00483F50, 0, "oCSpell::~oCSpell" },
+    { 0x00484930, 0, "oCSpell::Setup" },
     { 0x004850D0, 1, "oCSpell::Invest" },   // Ivk_oCSpell_Invest_Coop
     { 0x00485700, 0, "oCSpell::Kill" },
+    { 0x00486480, 0, "oCSpell::GetSpellID" },
     { 0x004864B0, 1, "oCSpell::GetName" },   // Ivk_oCSpell_GetName_Coop
+    { 0x00486940, 0, "oCSpell::SetSpellInfo" },
+    { 0x00486960, 0, "oCSpell::CastSpecificSpell" },
+    { 0x00486E10, 0, "oCSpell::EndTimedEffect" },
+    { 0x00487340, 0, "oCSpell::Archive" },
+    { 0x00487350, 0, "oCSpell::Unarchive" },
     { 0x0049FD20, 0, "zCAICamera::GetCurrent" },
     { 0x004A0D40, 0, "zCAICamera::GetMode" },
     { 0x004A0E60, 0, "zCAICamera::SetVob" },
@@ -1229,9 +1241,10 @@ static const CoopFnName CoopFnNames[] = {
     { 0x005A9CD0, 0, "zCObject::GetObjectName" },
     { 0x005A9CE0, 0, "zCObject::SetObjectName" },
     { 0x005AAEB0, 0, "zCClassDef::ObjectCreated" },
-    { 0x005AAFD0, 0, "zCClassDef::ObjectDeleted" },
+    { 0x005AAFD0, 1, "zCClassDef::ObjectDeleted" },   // Ivk_zCClassDef_ObjectDeleted_Ws
     { 0x005B66D0, 0, "zCRigidBody::SetVelocity" },
     { 0x005B6770, 0, "zCRigidBody::SetMode" },
+    { 0x005F36A0, 1, "zCTexture::Load" },   // Ivk_zCTexture_Load_Coop
     { 0x005FD940, 0, "zCVob::_CreateNewInstance" },
     { 0x005FE170, 0, "zCVob::OnTrigger" },
     { 0x005FE180, 0, "zCVob::OnUntrigger" },
@@ -1287,6 +1300,7 @@ static const CoopFnName CoopFnNames[] = {
     { 0x0061BB70, 1, "zCVob::SetPositionWorld" },   // Ivk_zCVob_SetPositionWorld_Coop
     { 0x0061BC80, 0, "zCVob::SetTrafoObjToWorld" },
     { 0x0061C000, 0, "zCVob::ResetRotationsWorld" },
+    { 0x0061C450, 0, "zCVob::SetHeadingYWorld" },
     { 0x0061CBC0, 0, "zCVob::SetHeadingAtWorld" },
     { 0x0061CE50, 0, "zCVob::SetCollDetStat" },
     { 0x0061CF40, 0, "zCVob::SetCollDetDyn" },
@@ -1298,6 +1312,7 @@ static const CoopFnName CoopFnNames[] = {
     { 0x00624810, 0, "zCWorld::AddVob" },
     { 0x006370B0, 0, "zCTimer::SetMotionFactor" },
     { 0x0065F790, 0, "oCInformationManager::GetInformationManager" },
+    { 0x006609D0, 0, "oCInformationManager::HasFinished" },
     { 0x006609F0, 0, "oCInformationManager::SetNpc" },
     { 0x00661240, 0, "oCInformationManager::Exit" },
     { 0x00662290, 1, "oCInformationManager::OnInfo" },   // Ivk_oCInformationManager_OnInfo_Coop
@@ -1341,6 +1356,8 @@ static const CoopFnName CoopFnNames[] = {
     { 0x0068DF80, 0, "zCViewBase::FillZBuffer" },
     { 0x0068F440, 0, "zCViewDialogChoice::Select" },
     { 0x0068F550, 0, "zCViewDialogChoice::GetSelectedText" },
+    { 0x006900E0, 1, "zCViewDraw::Render" },   // Ivk_zCViewDraw_Render_Coop
+    { 0x006905C0, 0, "zCViewDraw::GetScreen" },
     { 0x00698EA0, 1, "oCAIHuman::StandActions" },   // Ivk_oCAIHuman_StandActions
     { 0x006A10E0, 1, "oCAIArrow::SetupAIVob" },   // Ivk_oCAIArrow_SetupAIVob_Coop
     { 0x006A2DC0, 0, "oCAIArrow::_CreateNewInstance" },
@@ -1358,6 +1375,7 @@ static const CoopFnName CoopFnNames[] = {
     { 0x006C2C90, 0, "oCGame::GetInfoManager" },
     { 0x006C2CD0, 0, "oCGame::GetGuilds" },
     { 0x006C2CF0, 0, "oCGame::GetPortalRoomManager" },
+    { 0x006C2D10, 0, "oCGame::GetHeroStatus" },
     { 0x006C3140, 1, "oCGame::UpdatePlayerStatus" },   // Ivk_oCGame_UpdatePlayerStatus_Coop
     { 0x006C7290, 1, "oCGame::ChangeLevel" },   // Ivk_oCGame_ChangeLevel_Coop
     { 0x006C7AF0, 1, "oCGame::TriggerChangeLevel" },   // Ivk_oCGame_TriggerChangeLevel_Coop
@@ -1366,6 +1384,8 @@ static const CoopFnName CoopFnNames[] = {
     { 0x00700D40, 1, "oCGuilds::GetAttitude" },   // Ivk_oCGuilds_GetAttitude_Coop
     { 0x00700F70, 0, "oCGuilds::SetAttitude" },
     { 0x00702910, 0, "oCInfoManager::GetInformation" },
+    { 0x00703970, 0, "oCInfo::Info" },
+    { 0x007076B0, 1, "oCItemContainer::Draw" },   // Ivk_oCItemContainer_Draw_Coop
     { 0x00708F30, 1, "oCItemContainer::Close" },   // Ivk_oCItemContainer_Close_Truhe
     { 0x007094E0, 1, "oCItemContainer::Remove" },   // Ivk_oCItemContainer_RemoveN_Coop
     { 0x00709F40, 1, "oCItemContainer::TransferItem" },   // Ivk_oCItemContainer_TransferItem_Truhe
@@ -1380,7 +1400,9 @@ static const CoopFnName CoopFnNames[] = {
     { 0x00711930, 0, "oCItem::CreateVisual" },
     { 0x00712650, 0, "oCItem::GetValue" },
     { 0x007126D0, 0, "oCItem::HasFlag" },
+    { 0x007126F0, 0, "oCItem::ClearFlag" },
     { 0x00712880, 0, "oCItem::GetName" },
+    { 0x00713AC0, 1, "oCItem::RenderItem" },   // Ivk_oCItem_RenderItemView_Coop
     { 0x00719440, 0, "oCMobContainer::_CreateNewInstance" },
     { 0x00720C80, 1, "oCMobInter::OnEndStateChange" },   // Ivk_oCMobInter_OnEndStateChange_Coop
     { 0x00723CC0, 1, "oCMobLockable::CanInteractWith" },   // Ivk_oCMobLockable_CanInteractWith_Coop
@@ -1393,6 +1415,7 @@ static const CoopFnName CoopFnNames[] = {
     { 0x0072D2C0, 0, "oCNpc::ApplyOverlay" },
     { 0x0072D5C0, 0, "oCNpc::RemoveOverlay" },
     { 0x0072F820, 0, "oCNpc::GetName" },
+    { 0x0072F870, 0, "oCNpc::IsHostile" },
     { 0x0072FAB0, 0, "oCNpc::GetAttitude" },
     { 0x0072FB30, 0, "oCNpc::GetPermAttitude" },
     { 0x0072FB80, 0, "oCNpc::SetAttitude" },
@@ -1448,6 +1471,7 @@ static const CoopFnName CoopFnNames[] = {
     { 0x0073B1C0, 0, "oCNpc::SetRightHand" },
     { 0x0073B2C0, 0, "oCNpc::HasTorch" },
     { 0x0073BC10, 0, "oCNpc::UseItem" },
+    { 0x0073D340, 0, "oCNpc::IsSpellActive" },
     { 0x0073E360, 0, "oCNpc::StopAllVoices" },
     { 0x0073EA00, 0, "oCNpc::GetSpellBook" },
     { 0x007418E0, 0, "oCNpc::FreeLineOfSight" },
@@ -1461,8 +1485,10 @@ static const CoopFnName CoopFnNames[] = {
     { 0x00749350, 1, "oCNpc::PutInInv" },   // Ivk_oCNpc_PutInInv_Coop
     { 0x007495A0, 1, "oCNpc::RemoveFromInv" },   // Ivk_oCNpc_RemoveFromInv_Coop
     { 0x007495F0, 0, "oCNpc::RemoveFromInv" },
+    { 0x00749800, 0, "oCNpc::CreateInvSlot" },
     { 0x00749AE0, 0, "oCNpc::GetInvSlot" },
     { 0x00749CB0, 0, "oCNpc::PutInSlot" },
+    { 0x0074A270, 0, "oCNpc::RemoveFromSlot" },
     { 0x0074A340, 0, "oCNpc::RemoveFromSlot" },
     { 0x0074A590, 0, "oCNpc::DropFromSlot" },
     { 0x0074A660, 1, "oCNpc::DropFromSlot" },   // Ivk_oCNpc_DropFromSlot_Coop
@@ -1476,6 +1502,7 @@ static const CoopFnName CoopFnNames[] = {
     { 0x007558F0, 1, "oCNpc::EV_UseItemToState" },   // Ivk_oCNpc_EV_UseItemToState_Truhe
     { 0x007571F0, 1, "oCNpc::EV_OutputSVM" },   // Ivk_oCNpc_EV_OutputSVM_Coop
     { 0x007576F0, 1, "oCNpc::EV_Output" },   // Ivk_oCNpc_EV_Output_Coop
+    { 0x0075A940, 1, "oCNpc::AssessEnemy_S" },   // Ivk_oCNpc_AssessEnemy_S_Coop
     { 0x0075C4A0, 0, "oCNpc::AssessFightSound_S" },
     { 0x0075C890, 1, "oCNpc::AssessTalk_S" },   // Ivk_oCNpc_AssessTalk_S_Coop
     { 0x0075E220, 0, "oCNpc::EnablePerception" },
@@ -1502,6 +1529,8 @@ static const CoopFnName CoopFnNames[] = {
     { 0x00763190, 0, "oCNpcMessage::IsDeleted" },
     { 0x007631A0, 0, "oCNpcMessage::IsDeleteable" },
     { 0x007631B0, 0, "oCNpcMessage::IsHighPriority" },
+    { 0x007637D0, 0, "oCMsgWeapon::_GetClassDef" },
+    { 0x00763810, 0, "oCMsgWeapon::~oCMsgWeapon" },
     { 0x00763B50, 0, "oCMsgMovement::_GetClassDef" },
     { 0x00763E40, 0, "oCMsgAttack::_GetClassDef" },
     { 0x00763E50, 0, "oCMsgAttack::IsNetRelevant" },
@@ -1530,6 +1559,13 @@ static const CoopFnName CoopFnNames[] = {
     { 0x007666B0, 0, "oCMsgMovement::Delete" },
     { 0x007666C0, 0, "oCMsgMovement::MD_GetTimeBehavior" },
     { 0x00766700, 0, "oCMsgMovement::MD_GetMinTime" },
+    { 0x007667D0, 0, "oCMsgWeapon::oCMsgWeapon_OnInit" },
+    { 0x007668B0, 0, "oCMsgWeapon::Archive" },
+    { 0x00766980, 0, "oCMsgWeapon::Unarchive" },
+    { 0x00766AC0, 0, "oCMsgWeapon::MD_GetNumOfSubTypes" },
+    { 0x00766AD0, 0, "oCMsgWeapon::MD_GetSubTypeString" },
+    { 0x00766EE0, 0, "oCMsgWeapon::MD_GetTimeBehavior" },
+    { 0x00766EF0, 0, "oCMsgWeapon::MD_GetMinTime" },
     { 0x00767000, 0, "oCMsgAttack::~oCMsgAttack" },
     { 0x00767060, 0, "oCMsgAttack::oCMsgAttack_OnInit" },
     { 0x00767130, 0, "oCMsgAttack::oCMsgAttack_OnInit" },
@@ -1583,15 +1619,22 @@ static const CoopFnName CoopFnNames[] = {
     { 0x0076D010, 0, "oCNpc_States::CanPlayerUseAIState" },
     { 0x0076D1A0, 1, "oCNpc_States::DoAIState" },   // Ivk_oCNpc_States_DoAIState_Coop
     { 0x0076D6E0, 0, "oCNpc_States::ClearAIState" },
+    { 0x0076D880, 0, "oCNpc_States::EndCurrentState" },
     { 0x0076D8A0, 0, "oCNpc_States::IsInRoutine" },
     { 0x0076DF60, 0, "oCNpc_States::ChangeRoutine" },
+    { 0x0076EA90, 0, "oCNpc_States::GetAIStatePosition" },
     { 0x007751E0, 0, "oCRtnManager::RestartRoutines" },
+    { 0x007757D0, 0, "oCRtnManager::GetRoutinePos" },
+    { 0x00776E90, 0, "oCRtnManager::CollidesWithWayBox" },
     { 0x00777830, 0, "oCSpawnManager::GetInsertRange" },
     { 0x00777850, 0, "oCSpawnManager::GetRemoveRange" },
+    { 0x007779B0, 0, "oCSpawnManager::RemoveFromList" },
     { 0x00777BE0, 1, "oCSpawnManager::CheckInsertNpcs" },   // Ivk_oCSpawnManager_CheckInsertNpcs_Coop
     { 0x007780B0, 0, "oCSpawnManager::CheckInsertNpc" },
     { 0x00778920, 0, "oCSpawnManager::InsertNpc" },
+    { 0x00778A20, 0, "oCSpawnManager::SummonNpc" },
     { 0x00778E70, 0, "oCSpawnManager::SpawnNpc" },
+    { 0x007791B0, 0, "oCSpawnManager::UseDeadNpcRoutinePos" },
     { 0x007792E0, 1, "oCSpawnManager::CheckRemoveNpc" },   // Ivk_oCSpawnManager_CheckRemoveNpc_Coop
     { 0x00779690, 0, "oCSpawnManager::DeleteNpc" },
     { 0x0077C860, 0, "oCVob::SearchNpcPosition" },
@@ -1610,6 +1653,7 @@ static const CoopFnName CoopFnNames[] = {
     { 0x007938C0, 0, "zCParser::GetSymbol" },
     { 0x007938D0, 0, "zCParser::GetSymbol" },
     { 0x00794870, 0, "zCParser::SetInstance" },
+    { 0x00794910, 0, "zCParser::SetInstance" },
     { 0x007A0760, 0, "zCParser::GetParameter" },
     { 0x007A0770, 0, "zCParser::GetParameter" },
     { 0x007A07B0, 0, "zCParser::GetParameter" },

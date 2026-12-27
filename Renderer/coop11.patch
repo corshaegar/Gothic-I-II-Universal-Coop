@@ -1,0 +1,235 @@
+From eeb98e68338e7726f036220e4ff89e943eafddc9 Mon Sep 17 00:00:00 2001
+From: GothicCoop <corshaegar@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 15:21:44 +0100
+Subject: [PATCH] coop11: Bild des Weltprozesses auch mit DXVK (gemeinsamer
+ Speicher)
+
+Mit DXVK (d3d11.dll und dxgi.dll neben Gothic2.exe) lehnt CreateTexture2D eine geteilte Textur ab (0x80070057), das
+Zuschau-Fenster zeigte die Welt des Partners nicht. Dann geht dasselbe Bild jetzt ueber gemeinsamen Speicher: Kopie in eine
+Zwischentextur, im naechsten Bild ohne Warten ausgelesen, abwechselnd in einen von zwei Plaetzen. Ohne DXVK bleibt es bei der
+geteilten Textur.
+---
+ D3D11Engine/D3D11GraphicsEngine.cpp | 155 ++++++++++++++++++++++++++--
+ 1 file changed, 144 insertions(+), 11 deletions(-)
+
+diff --git a/D3D11Engine/D3D11GraphicsEngine.cpp b/D3D11Engine/D3D11GraphicsEngine.cpp
+index 4b8e8fa..eb812ec 100644
+--- a/D3D11Engine/D3D11GraphicsEngine.cpp
++++ b/D3D11Engine/D3D11GraphicsEngine.cpp
+@@ -3011,9 +3011,44 @@ namespace {
+     // oeffnet die Textur (OpenSharedResource - gleiche Grafikkarte), kopiert sie in eine eigene und zeichnet diese statt einer
+     // zweiten Kamera ins Zuschau-Fenster (Lage und Rahmen wie RenderCoopSecondView). Abgleich ueber den Keyed Mutex, Schluessel 0,
+     // beide Seiten ohne Warten: belegt = Weltprozess laesst dieses Bild aus, Hauptspiel zeigt das vorige.
++    //
++    // coop11 (25.12.2026, New Balance): Mit DXVK (d3d11.dll ueber Vulkan im Spielordner) lehnt CreateTexture2D die geteilte Textur ab
++    // (E_INVALIDARG; Protokoll von DXVK: "Failed to open shared D3DKMT handle") - Shift+F5 blieb ohne Bild. Dann geht dasselbe Bild ueber
++    // gemeinsamen Speicher: Kopie in eine Zwischentextur, im naechsten Bild auslesen (ohne Warten) und in einen von zwei Plaetzen
++    // schreiben. Der "Handle" ist dann eine Nummer; das Hauptspiel sucht erst einen Speicher dieses Namens, sonst wie bisher die Textur.
++    struct CoopFrameMemory {
++        unsigned int magic;            // CoopFrameMagic
++        unsigned int width, height;    // R8G8B8A8, Zeilen ohne Luecke
++        volatile LONG front;           // Platz mit dem neuesten fertigen Bild (0/1)
++        volatile LONG count;           // Bilder bisher
++        unsigned int reserved[11];
++        unsigned char* Slot( LONG i ) { return reinterpret_cast<unsigned char*>(this + 1) + static_cast<size_t>(i & 1) * width * height * 4; }
++    };
++    constexpr unsigned int CoopFrameMagic = 0x31315043;   // "CP11"
++
++    void CoopFrameMemoryName( char* name, size_t len, unsigned int token ) {
++        sprintf_s( name, len, "Local\\GothicCoopBild_%08X", token );
++    }
++
+     struct CoopFrameShareState {
+         bool enabled = false;
+         bool failed = false;
++        // coop11: Weg ueber gemeinsamen Speicher
++        bool viaMemory = false;
++        HANDLE mapping = nullptr;
++        CoopFrameMemory* memory = nullptr;
++        Microsoft::WRL::ComPtr<ID3D11Texture2D> staging[2];
++        unsigned int stagingNext = 0, stagingFilled = 0, tokenCount = 0;
++
++        void ReleaseMemory() {
++            if ( memory ) UnmapViewOfFile( memory );
++            if ( mapping ) CloseHandle( mapping );
++            memory = nullptr;
++            mapping = nullptr;
++            staging[0].Reset();
++            staging[1].Reset();
++            stagingNext = stagingFilled = 0;
++        }
+         bool savedInactiveLock = true;
+         Microsoft::WRL::ComPtr<ID3D11Texture2D> tex;
+         Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv;
+@@ -3033,7 +3068,18 @@ namespace {
+         Microsoft::WRL::ComPtr<IDXGIKeyedMutex> mutex;
+         std::unique_ptr<RenderToTextureBuffer> local;
+         INT2 size = INT2( 0, 0 );
++        HANDLE mapping = nullptr;            // coop11: Bild kommt ueber gemeinsamen Speicher
++        CoopFrameMemory* memory = nullptr;
++        LONG memoryCount = 0;
+         bool localValid = false;
++
++        void ReleaseMemory() {
++            if ( memory ) UnmapViewOfFile( memory );
++            if ( mapping ) CloseHandle( mapping );
++            memory = nullptr;
++            mapping = nullptr;
++            memoryCount = 0;
++        }
+         float x = 0.70f, y = 0.03f, w = 0.27f;
+         unsigned int frames = 0, busy = 0;
+     };
+@@ -3256,6 +3302,7 @@ void D3D11GraphicsEngine::RenderCoopFrameShare() {
+         return;
+     if ( !g_CoopFS.tex || g_CoopFS.size.x != bb.x || g_CoopFS.size.y != bb.y ) {
+         // neu (Groesse geaendert = neuer Handle - GothicCoop schickt ihn erneut)
++        g_CoopFS.ReleaseMemory();   // coop11
+         g_CoopFS.tex.Reset();
+         g_CoopFS.rtv.Reset();
+         g_CoopFS.mutex.Reset();
+@@ -3272,12 +3319,46 @@ void D3D11GraphicsEngine::RenderCoopFrameShare() {
+         d.MiscFlags = D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+         Microsoft::WRL::ComPtr<IDXGIResource> res;
+         HANDLE handle = nullptr;
+-        HRESULT hr = GetDevice()->CreateTexture2D( &d, nullptr, g_CoopFS.tex.GetAddressOf() );
++        HRESULT hr = g_CoopFS.viaMemory ? E_NOTIMPL : GetDevice()->CreateTexture2D( &d, nullptr, g_CoopFS.tex.GetAddressOf() );
+         if ( SUCCEEDED( hr ) ) hr = GetDevice()->CreateRenderTargetView( g_CoopFS.tex.Get(), nullptr, g_CoopFS.rtv.GetAddressOf() );
+         if ( SUCCEEDED( hr ) ) hr = g_CoopFS.tex.As( &g_CoopFS.mutex );
+         if ( SUCCEEDED( hr ) ) hr = g_CoopFS.tex.As( &res );
+         if ( SUCCEEDED( hr ) ) hr = res->GetSharedHandle( &handle );
++        if ( FAILED( hr ) || !handle ) {   // coop11: ueber gemeinsamen Speicher
++            if ( !g_CoopFS.viaMemory )
++                LogInfo() << "GothicCoop coop11: geteilte Textur geht hier nicht (hr " << std::hex << hr << std::dec
++                    << ", DXVK?) - Bild ueber gemeinsamen Speicher";
++            g_CoopFS.viaMemory = true;
++            g_CoopFS.tex.Reset();
++            g_CoopFS.rtv.Reset();
++            g_CoopFS.mutex.Reset();
++            handle = nullptr;
++            d.MiscFlags = 0;
++            hr = GetDevice()->CreateTexture2D( &d, nullptr, g_CoopFS.tex.GetAddressOf() );
++            if ( SUCCEEDED( hr ) ) hr = GetDevice()->CreateRenderTargetView( g_CoopFS.tex.Get(), nullptr, g_CoopFS.rtv.GetAddressOf() );
++            D3D11_TEXTURE2D_DESC sd = d;
++            sd.Usage = D3D11_USAGE_STAGING;
++            sd.BindFlags = 0;
++            sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
++            for ( auto& st : g_CoopFS.staging )
++                if ( SUCCEEDED( hr ) ) hr = GetDevice()->CreateTexture2D( &sd, nullptr, st.GetAddressOf() );
++            if ( SUCCEEDED( hr ) ) {
++                const unsigned int token = (GetCurrentProcessId() << 8) | (++g_CoopFS.tokenCount & 0xFF);
++                char name[64];
++                CoopFrameMemoryName( name, sizeof( name ), token );
++                const DWORD bytes = static_cast<DWORD>(sizeof( CoopFrameMemory ) + 2 * static_cast<size_t>(d.Width) * d.Height * 4);
++                g_CoopFS.mapping = CreateFileMappingA( INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, bytes, name );
++                g_CoopFS.memory = g_CoopFS.mapping ? static_cast<CoopFrameMemory*>(MapViewOfFile( g_CoopFS.mapping, FILE_MAP_ALL_ACCESS, 0, 0, bytes )) : nullptr;
++                if ( g_CoopFS.memory ) {
++                    g_CoopFS.memory->width = d.Width;
++                    g_CoopFS.memory->height = d.Height;
++                    g_CoopFS.memory->magic = CoopFrameMagic;
++                    handle = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(token));
++                }
++            }
++        }
+         if ( FAILED( hr ) || !handle ) {
++            g_CoopFS.ReleaseMemory();
+             LogError() << "GothicCoop coop8: geteilte Textur " << bb.x << "x" << bb.y << " nicht angelegt (hr " << std::hex << hr << std::dec
+                 << ") - kein Bild fuer das Zuschau-Fenster";
+             g_CoopFS.tex.Reset();
+@@ -3291,6 +3372,32 @@ void D3D11GraphicsEngine::RenderCoopFrameShare() {
+         LogInfo() << "GothicCoop coop8: geteilte Textur " << bb.x << "x" << bb.y << " angelegt, Handle " << std::hex
+             << reinterpret_cast<uintptr_t>(handle) << std::dec;
+     }
++    if ( g_CoopFS.memory ) {   // coop11
++        SetDefaultStates();
++        PfxRenderer->CopyTextureToRTV( HDRBackBuffer->GetShaderResView(), g_CoopFS.rtv, bb );
++        const unsigned int now = g_CoopFS.stagingNext, before = now ^ 1;
++        if ( g_CoopFS.stagingFilled & (1u << before) ) {   // Kopie des vorigen Bilds - liegt sie noch nicht vor, dieses Mal auslassen
++            D3D11_MAPPED_SUBRESOURCE m = {};
++            if ( SUCCEEDED( GetContext()->Map( g_CoopFS.staging[before].Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m ) ) ) {
++                const LONG back = g_CoopFS.memory->front ^ 1;
++                unsigned char* dst = g_CoopFS.memory->Slot( back );
++                const size_t line = static_cast<size_t>(bb.x) * 4;
++                for ( int y = 0; y < bb.y; y++ )
++                    memcpy( dst + y * line, static_cast<const unsigned char*>(m.pData) + static_cast<size_t>(y) * m.RowPitch, line );
++                GetContext()->Unmap( g_CoopFS.staging[before].Get(), 0 );
++                InterlockedExchange( &g_CoopFS.memory->front, back );
++                InterlockedIncrement( &g_CoopFS.memory->count );
++                g_CoopFS.frames++;
++            } else {
++                g_CoopFS.skipped++;
++                return;   // Platz "before" bleibt gefuellt, naechstes Bild neu versuchen
++            }
++        }
++        GetContext()->CopyResource( g_CoopFS.staging[now].Get(), g_CoopFS.tex.Get() );
++        g_CoopFS.stagingFilled |= 1u << now;
++        g_CoopFS.stagingNext = before;
++        return;
++    }
+     const HRESULT a = g_CoopFS.mutex->AcquireSync( 0, 0 );
+     if ( a == static_cast<HRESULT>(WAIT_TIMEOUT) || FAILED( a ) ) {   // das Hauptspiel kopiert gerade - dieses Bild auslassen
+         g_CoopFS.skipped++;
+@@ -3309,10 +3416,34 @@ void D3D11GraphicsEngine::RenderCoopSharedView() {
+         v.remote.Reset();
+         v.mutex.Reset();
+         v.local.reset();
++        v.ReleaseMemory();   // coop11
+         v.localValid = false;
+         v.opened = nullptr;
+         if ( v.handle == v.failedHandle )
+             return;
++        // coop11: Nummer eines gemeinsamen Speichers? (nur der Weltprozess mit DXVK legt einen an)
++        char name[64];
++        CoopFrameMemoryName( name, sizeof( name ), static_cast<unsigned int>(reinterpret_cast<uintptr_t>(v.handle)) );
++        v.mapping = OpenFileMappingA( FILE_MAP_READ, FALSE, name );
++        v.memory = v.mapping ? static_cast<CoopFrameMemory*>(MapViewOfFile( v.mapping, FILE_MAP_READ, 0, 0, 0 )) : nullptr;
++        if ( v.memory && (v.memory->magic != CoopFrameMagic || v.memory->width < 16 || v.memory->height < 16 || v.memory->width > 8192 || v.memory->height > 8192) )
++            v.ReleaseMemory();
++        if ( v.memory ) {
++            v.size = INT2( static_cast<int>(v.memory->width), static_cast<int>(v.memory->height) );
++            v.local = std::make_unique<RenderToTextureBuffer>( GetDevice(), v.memory->width, v.memory->height, DXGI_FORMAT_R8G8B8A8_UNORM );
++            v.opened = v.handle;
++            LogInfo() << "GothicCoop coop11: Bild des Weltprozesses ueber gemeinsamen Speicher, " << v.size.x << "x" << v.size.y;
++        }
++    }
++    if ( v.memory ) {
++        const LONG count = v.memory->count;
++        if ( count > 0 && count != v.memoryCount && v.local ) {
++            GetContext()->UpdateSubresource( v.local->GetTexture().Get(), 0, nullptr, v.memory->Slot( v.memory->front ), v.memory->width * 4, 0 );
++            v.memoryCount = count;
++            v.localValid = true;
++            v.frames++;
++        }
++    } else if ( v.handle != v.opened ) {
+         Microsoft::WRL::ComPtr<ID3D11Texture2D> t;
+         D3D11_TEXTURE2D_DESC d = {};
+         HRESULT hr = GetDevice()->OpenSharedResource( v.handle, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(t.GetAddressOf()) );
+@@ -3335,16 +3466,18 @@ void D3D11GraphicsEngine::RenderCoopSharedView() {
+         v.opened = v.handle;
+         LogInfo() << "GothicCoop coop8: Bild des Weltprozesses geoeffnet, " << d.Width << "x" << d.Height;
+     }
+-    if ( !v.remote || !v.local )
+-        return;
+-    const HRESULT a = v.mutex->AcquireSync( 0, 0 );
+-    if ( a == static_cast<HRESULT>(WAIT_TIMEOUT) || FAILED( a ) ) {
+-        v.busy++;   // der Weltprozess schreibt gerade - voriges Bild zeigen
+-    } else {
+-        GetContext()->CopyResource( v.local->GetTexture().Get(), v.remote.Get() );
+-        v.mutex->ReleaseSync( 0 );
+-        v.localValid = true;
+-        v.frames++;
++    if ( !v.memory ) {   // coop11
++        if ( !v.remote || !v.local )
++            return;
++        const HRESULT a = v.mutex->AcquireSync( 0, 0 );
++        if ( a == static_cast<HRESULT>(WAIT_TIMEOUT) || FAILED( a ) ) {
++            v.busy++;   // der Weltprozess schreibt gerade - voriges Bild zeigen
++        } else {
++            GetContext()->CopyResource( v.local->GetTexture().Get(), v.remote.Get() );
++            v.mutex->ReleaseSync( 0 );
++            v.localValid = true;
++            v.frames++;
++        }
+     }
+     if ( !v.localValid )
+         return;

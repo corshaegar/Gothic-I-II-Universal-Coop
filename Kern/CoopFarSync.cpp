@@ -81,6 +81,16 @@ namespace GOTHIC_ENGINE {
         return sqrtf(dx * dx + dy * dy + dz * dz);
     }
 
+    // u306 (P465): Punkt fuer den Coop-Test - gilt wie die Lage eines Mitspielers (NULL = keiner)
+    static bool FarTestAn = false;
+    static zVEC3 FarTestPunkt;
+
+    void CoopFollowTestPunkt(const zVEC3* p) {
+        FarTestAn = p != NULL;
+        if (p)
+            FarTestPunkt = *p;
+    }
+
     // Lage der Figuren der anderen Spieler (Host: alle Clients; Client: Host und weitere Clients). Bevorzugt die zuletzt
     // gemeldete Lage.
     int CoopFollowPoints(zVEC3* out, int max) {
@@ -112,6 +122,8 @@ namespace GOTHIC_ENGINE {
                 continue;
             out[n++] = zVEC3(pw.pos[0], pw.pos[1], pw.pos[2]);
         }
+        if (FarTestAn && n < max)
+            out[n++] = FarTestPunkt;
         return n;
     }
 
@@ -168,7 +180,7 @@ namespace GOTHIC_ENGINE {
                 s->GetValue(mmpm, 0);
             FarLog("EP-Merker: AIV_PARTYMEMBER %d, AIV_MM_PARTYMEMBER %d", pm, mmpm);
         }
-        oCNpc* k = killer ? killer : npc;
+        oCNpc* k = killer && !CoopNbActive() ? killer : npc;   // u299 (NB14): die Mod macht die Figur des Mitspielers zum eigenen Helden
         const int savePm = (pm >= 0 && pm < COOP_AIV_MAX) ? k->aiscriptvars[pm] : 0;
         const int saveMm = (mmpm >= 0 && mmpm < COOP_AIV_MAX) ? k->aiscriptvars[mmpm] : 0;
         if (pm >= 0 && pm < COOP_AIV_MAX)
@@ -227,6 +239,15 @@ namespace GOTHIC_ENGINE {
         return false;
     }
 
+    // u306 (P464): die Lage aller NPCs in der Spawn-Liste
+    void CoopSpawnListAll(std::map<oCNpc*, zVEC3>& lage) {
+        oCSpawnManager* sm = ogame ? ogame->spawnman : NULL;
+        for (int k = 0; sm && k < sm->spawnList.GetNum(); k++)
+            if (oCSpawnManager::oSSpawnNode* node = sm->spawnList[k])
+                if (node->npc)
+                    lage[node->npc] = node->spawnPos;
+    }
+
     // v108 (Test v107): eine Fleischwanze des Hosts stand beim Client mit falscher Lage in der Spawn-Liste ("weit weg") - der
     // Host fuehrte sie neben dem Mitspieler, der Spawn-Manager setzte sie hier aber nie ein (er prueft die Lage im Eintrag), und
     // RemoteNpc liess Eintraege der Spawn-Liste in Ruhe. Jetzt den Eintrag an die Lage des Hosts legen (Zeitgeber 0): der
@@ -256,6 +277,49 @@ namespace GOTHIC_ENGINE {
     void CoopFarCountLedInsert() {
         FarLedInsertedSinceLog++;
     }
+
+    // u306 (P465, erster Lauf der Testinstanzen in New Balance: Cavalorn und Xardas standen auf beiden PCs nicht an ihrem Platz): New
+    // Balance ersetzt CheckInsertNpc. Wer einen Tagesablauf hat, kommt dort nur in eine Warteliste, die die Mod Bild fuer Bild
+    // abarbeitet - und jeder Aufruf leert sie zuerst. Der zweite Aufruf fuer den entfernten Mitspieler loeschte so die Liste des
+    // eigenen Helden, und seine eigene prueft InsertNpc spaeter gegen die Lage des eigenen Helden: Waren beide weiter als 45 m
+    // auseinander, erschien um keinen von beiden mehr jemand mit Tagesablauf. Fuer den Mitspieler darum hier die Schleife des
+    // Originals (G2A 0x007780B0) ohne Warteliste; camPos steht schon auf seiner Lage. Um Tote in der Spawn-Liste kuemmert sich der
+    // Durchlauf des eigenen Helden.
+#if ENGINE == Engine_G2A
+    static void FarInsertAround(oCSpawnManager* sm) {
+        for (int k = 0; k < sm->spawnList.GetNum(); k++) {
+            oCSpawnManager::oSSpawnNode* node = sm->spawnList[k];
+            if (!node || !node->npc || node->timer > 0.f || node->npc->IsDead())
+                continue;
+            if (sm->InsertNpc(node->npc, node->spawnPos)) {
+                sm->RemoveFromList(node);
+                k--;
+            }
+        }
+        if (!rtnMan)
+            return;
+        const float ins = oCSpawnManager::GetInsertRange();
+        zTBBox3D box;
+        box.mins = sm->camPos - zVEC3(ins, ins, ins);
+        box.maxs = sm->camPos + zVEC3(ins, ins, ins);
+        zCList<oCNpc> liste;
+        rtnMan->CollidesWithWayBox(box, liste);
+        for (zCList<oCNpc>* l = liste.next; l; l = l->next) {
+            oCNpc* npc = l->data;
+            if (!npc || npc->GetHomeWorld() || npc->IsSelfPlayer())
+                continue;
+            zVEC3 pos;
+            if (npc->IsDead() && !sm->UseDeadNpcRoutinePos(npc))
+                pos = npc->GetPositionWorld();
+            else if (npc->state.hasRoutine)
+                pos = rtnMan->GetRoutinePos(npc);
+            else
+                pos = npc->state.GetAIStatePosition();
+            if (sm->InsertNpc(npc, pos))
+                FarInsertedSinceLog++;
+        }
+    }
+#endif
 
     // --- Haken auf den Spawn-Manager (Host) -----------------------------------------------------------------------------------
 
@@ -287,7 +351,12 @@ namespace GOTHIC_ENGINE {
                         timers[node] = node->timer;
                 const int nodesBefore = _this->spawnList.GetNum();
                 _this->camPos = pts[i];
-                _this->CheckInsertNpc();
+#if ENGINE == Engine_G2A
+                if (CoopNbActive())
+                    FarInsertAround(_this);   // u306 (P465)
+                else
+#endif
+                    _this->CheckInsertNpc();
                 _this->camPos = cam;
                 for (int k = 0; k < _this->spawnList.GetNum(); k++) {
                     oCSpawnManager::oSSpawnNode* node = _this->spawnList[k];
@@ -769,12 +838,14 @@ namespace GOTHIC_ENGINE {
     bool CoopFollowActive() { return false; }
     int CoopFollowPoints(zVEC3*, int) { return 0; }
     bool CoopFollowNear(const zVEC3&, float) { return false; }
+    void CoopFollowTestPunkt(const zVEC3*) {}
     bool CoopFarFromMe(oCNpc*) { return false; }
     bool CoopSpawnInsertAt(oCNpc*, const zVEC3&) { return false; }
     void CoopKillNoXp(oCNpc* npc, oCNpc*, const char*) { if (npc) npc->SetAttribute(NPC_ATR_HITPOINTS, 0); }
     bool CoopFarKnownDead(const std::string&) { return false; }
     bool CoopSpawnListHas(oCNpc*) { return false; }
     bool CoopSpawnListPos(oCNpc*, zVEC3&) { return false; }
+    void CoopSpawnListAll(std::map<oCNpc*, zVEC3>&) {}
     bool CoopSpawnListMove(oCNpc*, const zVEC3&, const char*) { return false; }
     void CoopFarCountLedInsert() {}
     void CoopFarSyncSendAllDead() {}
