@@ -239,11 +239,12 @@ namespace GOTHIC_ENGINE {
             }
         }
         // u303 (NB42, P446): Abzuege waehrend eines Treffers gehoeren zu ihm - ueber Umfallen oder Tod entscheidet danach wie bisher oCNpc::DoDie
+        // u307 (P477): ein Sturz legt den Helden hin wie ein Gegner - hier merken, dass dieser Treffer einer ist
         struct CoopTrefferScope {
-            const bool held;
-            CoopTrefferScope(bool h) : held(h) { if (held) CoopTrefferTiefe++; }
-            ~CoopTrefferScope() { if (held) CoopTrefferTiefe--; }
-        } treffer(_this && _this == player);
+            const bool held, vorher;
+            CoopTrefferScope(bool h, bool sturz) : held(h), vorher(CoopTrefferSturz) { if (held) { CoopTrefferTiefe++; CoopTrefferSturz = sturz; } }
+            ~CoopTrefferScope() { if (held) { CoopTrefferTiefe--; CoopTrefferSturz = vorher; } }
+        } treffer(_this && _this == player, (d.enuModeDamage & oETypeDamage::oEDamageType_Fall) != 0);
         Ivk_oCNpc_OnDamage_Coop(_this, d);
     }
 #endif
@@ -2678,5 +2679,30 @@ namespace GOTHIC_ENGINE {
 
         CoopDropRelease(_this, vob, "DoDropVob");
         return dropResult;
+    }
+
+    // u307 (P478, Testlauf b392 in New Balance: der Host stuerzte zweimal beim Laden ab, Stapel voll mit 49.831 Ebenen aus ~zCVob und
+    // ~oCAIVobMove): ein fallender Gegenstand und seine Fall-AI halten sich gegenseitig. Nimmt die Welt ihn heraus, gibt zCVob::SetAI(NULL)
+    // die AI frei, und ihr Destruktor gibt den Gegenstand frei. Fehlt diesem ein Verweis (wer ihn zu oft freigibt, ist offen, siehe P114),
+    // loescht ihn die AI mitten darin; sein Destruktor gibt die AI noch einmal frei (callback_ai steht noch) und so fort. Haelt ihn nur noch
+    // die AI, laesst sie ihn jetzt los, ohne ihn freizugeben: die Welt gibt ihn danach selbst frei. Die Zeile nennt den Gegenstand und wer
+    // ihn fallen liess. Allgemein (G1/G2)
+    int CoopFallAiRettungen = 0;   // Testlauf
+    void __fastcall oCAIVobMove_Dtor_Coop(oCAIVobMove* _this, void* vtable);
+    CInvoke<void(__thiscall*)(oCAIVobMove*)> Ivk_oCAIVobMove_Dtor_Coop(CoopAddr::oCAIVobMove_Dtor, &oCAIVobMove_Dtor_Coop, COOP_IVK(HooksExt));
+    void __fastcall oCAIVobMove_Dtor_Coop(oCAIVobMove* _this, void* vtable) {
+        zCVob* v = _this->vob;
+        if (v && v->callback_ai == _this && v->refCtr <= 1) {
+            CoopFallAiRettungen++;
+            static CoopDiagBudget budget = { 0, 0 };
+            if (CoopDiagAllow(budget, 20)) {
+                const zVEC3 p = v->GetPositionWorld();
+                OthelloCompatLog("[%lld s, %s] Absturzschutz: %s (%p) faellt noch und hat nur Zaehler %d, sonst haelt ihn niemand - von %s, Welt %s, "
+                    "bei %.0f/%.0f/%.0f - die Fall-AI laesst ihn los, ohne ihn zu loeschen (P478)", DiagSeconds(), DiagRole(), CoopVobLabel(v).c_str(),
+                    (void*)v, v->refCtr, _this->owner ? CoopVobLabel(_this->owner).c_str() : "-", v->GetHomeWorld() ? "ja" : "nein", p[0], p[1], p[2]);
+            }
+            _this->vob = NULL;
+        }
+        Ivk_oCAIVobMove_Dtor_Coop(_this);
     }
 }

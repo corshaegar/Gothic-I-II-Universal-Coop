@@ -47,6 +47,15 @@ namespace GOTHIC_ENGINE {
         if (inMove)
             npc->BeginMovement();
     }
+    // u307 (P481): Gegenstand, den die Figur des Mitspielers anlegt, ohne Anlege-Skripte. Die Skripte der Mods fragen SELF.ID == 0, das gilt auch fuer die Figur: Ihre Ruestung zaehlte in
+    // Archolos bei den Set-Teilen des eigenen Helden mit (SETBONUS_..._COUNT), und dessen Bonus ging beim Ablegen nicht mehr weg. oCNpc::AddItemEffects/RemoveItemEffects rufen das Skript nur
+    // bei on_equip/on_unequip > 0. Werte der Figur meldet ohnehin der andere PC; faellt ihr der Gegenstand aus der Hand, verschwindet er (oCNpc_DoDropVob). New Balance: eigener Haken (P450)
+    static oCItem* CoopFigurItem(int index) {
+        oCItem* it = CreateCoopItem(index);
+        if (it && !CoopNbActive())
+            it->on_equip = it->on_unequip = 0;
+        return it;
+    }
     bool CoopSpawnListMove(oCNpc* npc, const zVEC3& pos, const char* why);   // v108: CoopFarSync.cpp
     void CoopFarCountLedInsert();        // v43
     // v53: Treffer-Entscheidung beim getroffenen Client (CoopHitAuthority.cpp)
@@ -759,7 +768,7 @@ namespace GOTHIC_ENGINE {
                 if (armor != "NULL") {
                     int insIndex = parser->GetIndex(armor.c_str());
                     if (insIndex > 0) {
-                        auto newArmor = CreateCoopItem(insIndex);
+                        auto newArmor = CoopFigurItem(insIndex);
                         if (newArmor) {
                             lastArmor = insIndex;
                             npc->Equip(newArmor);
@@ -980,7 +989,7 @@ namespace GOTHIC_ENGINE {
 
         static oCItem* AussehenNeu(const std::string& instanz) {
             const int i = instanz == "NULL" ? -1 : parser->GetIndex(zSTRING(instanz.c_str()));
-            return i > 0 ? CreateCoopItem(i) : NULL;
+            return i > 0 ? CoopFigurItem(i) : NULL;
         }
 
         // Helm und Schild: ablegen, was die Figur traegt, und das Neue anlegen (wie UpdateArmor)
@@ -1070,7 +1079,7 @@ namespace GOTHIC_ENGINE {
                 if (weapon1 != "NULL") {
                     int insIndex = parser->GetIndex(weapon1.c_str());
                     if (insIndex > 0) {
-                        auto newWeapon = CreateCoopItem(insIndex);
+                        auto newWeapon = CoopFigurItem(insIndex);
                         if (newWeapon) {
                             lastWeapon1 = insIndex;
                             npc->Equip(newWeapon);
@@ -1083,7 +1092,7 @@ namespace GOTHIC_ENGINE {
                 if (weapon2 != "NULL") {
                     int insIndex = parser->GetIndex(weapon2.c_str());
                     if (insIndex > 0) {
-                        auto newWeapon = CreateCoopItem(insIndex);
+                        auto newWeapon = CoopFigurItem(insIndex);
                         if (newWeapon) {
                             lastWeapon2 = insIndex;
                             npc->Equip(newWeapon);
@@ -1912,17 +1921,17 @@ namespace GOTHIC_ENGINE {
             }
 
             if (lastWeapon1 > 0) {
-                auto weapon = CreateCoopItem(lastWeapon1);
+                auto weapon = CoopFigurItem(lastWeapon1);
                 npc->Equip(weapon);
             }
 
             if (lastWeapon2 > 0) {
-                auto weapon = CreateCoopItem(lastWeapon2);
+                auto weapon = CoopFigurItem(lastWeapon2);
                 npc->Equip(weapon);
             }
 
             if (lastArmor > 0) {
-                auto armor = CreateCoopItem(lastArmor);
+                auto armor = CoopFigurItem(lastArmor);
                 npc->Equip(armor);
             }
 

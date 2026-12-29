@@ -85,7 +85,9 @@ namespace GOTHIC_ENGINE {
 
     // Start, jedes Menue- und Spielbild, Weltprozess: hoechstens alle 2 s die Module durchsehen (GD3D11 laedt spaeter als GRawInput)
     void CoopMausKaefigAus(const char* wann) {
-        if (!CoopEigenerDesktop())
+        // u307 (P473): auch in sichtbaren Testlaeufen auf dem Desktop des Spielers (Nutzer 27.12.2026: "die maus war im fenster gefangen" -
+        // das Fenster des zweiten Spielers bekam beim Start nie "nicht aktiv" gemeldet, GRawInput sperrte die Maus in jedem Bild neu ein)
+        if (!CoopEigenerDesktop() && !CoopAutoLauf())
             return;
         static DWORD naechste = 0;
         const DWORD jetzt = GetTickCount();
@@ -122,8 +124,8 @@ namespace GOTHIC_ENGINE {
         CoopClipCursorEcht(NULL);   // eine schon gesetzte Sperre loesen
         static int zeilen = 0;
         if (zeilen++ < 10)
-            OthelloCompatLog("Mauskaefig (P301, %s): eigener Desktop - ClipCursor in %s umgeleitet, die Maus des Spielers wird nicht mehr "
-                "in dieses Fenster gesperrt", wann, welche.c_str());
+            OthelloCompatLog("Mauskaefig (P301, %s): %s - ClipCursor in %s umgeleitet, die Maus des Spielers wird nicht mehr "
+                "in dieses Fenster gesperrt", wann, CoopEigenerDesktop() ? "eigener Desktop" : "sichtbarer Testlauf", welche.c_str());
     }
 
 } // namespace GOTHIC_ENGINE

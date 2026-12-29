@@ -394,10 +394,25 @@ namespace GOTHIC_ENGINE {
                 dy = ys[k] - ys[k - 1];
         if (!dy)
             dy = INJECT_OPT_DY;
-        const int y = ys.empty() ? bk->m_parPosY : ys.back() + dy;
+        int y = ys.empty() ? bk->m_parPosY : ys.back() + dy;
         int moveBack = 0;
         if (y + dy / 2 > bk->m_parPosY)
             moveBack = y + dy - bk->m_parPosY;   // ZURUECK eine Zeile unter COOP
+        // u307 (P485, Nutzer 29.12. in New Balance: "ich sehe auch nicht die coop einstellungen in den einstellungen sodnern nur im COOP menue"): Sieben Zeilen bis y 6600, Zurueck auf 7100 -
+        // im Abstand der Mod passt keine weitere. Dann ruecken alle Zeilen gleichmaessig zusammen, Zurueck hoechstens 400 tiefer (darunter steht die Infozeile)
+        int eng = 0;
+        if (bk->m_parPosY + moveBack > 8192 - 450 && !ys.empty()) {
+            ys.erase(std::unique(ys.begin(), ys.end()), ys.end());
+            const int zeilen = (int)ys.size(), unten = bk->m_parPosY + 400 < 8192 - 450 ? bk->m_parPosY + 400 : 8192 - 450;
+            eng = (unten - ys[0]) / (zeilen + 1);
+            if (eng >= 400) {
+                dy = eng;
+                y = ys[0] + zeilen * eng;
+                moveBack = y + eng - bk->m_parPosY;
+            }
+            else
+                eng = 0;
+        }
         if (bk->m_parPosY + moveBack > 8192 - 450) {
             InjectLog("Einstellungen anders als erwartet (%s) - kein Platz f\xFCr COOP \xFC" "ber Zur\xFC" "ck (y %d, Zur\xFC" "ck %d) - nicht eingeh\xE4ngt",
                 why, y, bk->m_parPosY);
@@ -412,6 +427,14 @@ namespace GOTHIC_ENGINE {
             InjectLog("Einstellungen: Eintrag lie\xDF sich nicht einf\xFCgen (%d/%d) - unver\xE4ndert", a.num, a.alloc);
             return false;
         }
+        if (eng)
+            for (int i = 0; i < a.num; i++) {   // Auswahlfelder behalten ihren Abstand zu ihrer Zeile, die Ueberschrift bleibt
+                zCMenuItem* it = a.items[i];
+                if (!it || it == coop || it == bk || it->m_parPosY < ys[0] || it->m_parPosY >= bk->m_parPosY)
+                    continue;
+                const int zeile = (int)(std::upper_bound(ys.begin(), ys.end(), it->m_parPosY) - ys.begin()) - 1;
+                it->m_parPosY += ys[0] + zeile * eng - ys[zeile];
+            }
         coop->m_parPosY = y;
         bk->m_parPosY += moveBack;
         if (menu->defaultInGame >= back)

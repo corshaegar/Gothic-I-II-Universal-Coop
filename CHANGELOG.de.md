@@ -6,6 +6,28 @@ Jeder Abschnitt nennt die Projektversion und für jedes Spiel und jede Mod die C
 oben. Ganz unten folgt die Vorgeschichte: der Othello-Coop 0.1.0–0.1.2 (github.com/corshaegar/Othello-Coop) und die
 unveröffentlichten Fassungen u1–u61, aus denen 0.2.0 hervorging. So ist hier jede Änderung seit der allerersten Fassung festgehalten.
 
+## 0.14.0 – Weniger Platz für Sicherungen, Maus in Menüs abschaltbar, Tagebuch in deiner Sprache, Tränke und Boni des Mitspielers (Gothic I u307, Gothic II u307, Othello u307, Legend of Ahssun u307, Archolos u307, Xeres' Rückkehr u307, New Balance u307)
+
+Sofern nichts anderes dabeisteht, gelten alle Änderungen für jedes Spiel.
+
+**Neu**
+
+- **Weniger Platz für Sicherungen** (u307): Jede gemeinsame Sicherung landet auch im Coop-Archiv und blieb dort bisher für immer. In Archolos kamen so nach einer Woche über 30 GB zusammen. Jetzt bleiben die 100 neuesten und von den älteren etwa jede zweite, zusammen höchstens 200. Stände in deinen Speicherplätzen und die fünf neuesten jedes Durchgangs werden nie gelöscht. Beim ersten Mal sagt der Coop nur Bescheid, gelöscht wird erst ab dem nächsten Spielstart. Unter Einstellungen > COOP wählst du 50, 100, 200, 500 oder alle. Für die Logs des Coops gilt dasselbe.
+- **Maus in Menüs abschaltbar** (u307): Unter Einstellungen > COOP gibt es dafür jetzt einen Schalter. Im Inventar, an Truhen, beim Plündern und beim Handeln bleibt die Maus an.
+- **Tagebuch in deiner Sprache** (u307): Spielten zwei mit verschiedenen Sprachfassungen, standen die Tagebucheinträge beim Mitspieler in der Sprache des Hosts. Jetzt sieht sie jeder in seiner eigenen. Einträge aus älteren gemeinsamen Spielständen bleiben, wie sie sind.
+
+**Korrekturen**
+
+- **Tränke und Boni des Mitspielers** (u307): Nach dem gemeinsamen Laden blieb beim Mitspieler der Bonus eines Tranks mit Zeit für immer, und Boni von Waffen oder Schmuck auf Trefferchance und Kampfstil konnten hängen bleiben. Jetzt laufen seine Tränke mit der Restzeit weiter, und nach dem Laden hat er dieselben Werte wie beim Speichern. Aufgefallen ist das in Archolos. Werte, die in einem älteren Spielstand schon falsch sind, bleiben es.
+- **Neues Spiel zu zweit** (u307): Begann der Host ein ganz neues Spiel, kam der Mitspieler bisher mit einem Helden aus einem anderen Durchgang dazu, zum Beispiel auf Stufe 15. Jetzt beginnt auch er mit einem frischen Helden. Dafür merkt sich jedes Spiel seinen Beginn.
+- **Waffen gefallener Gegner** (u307): Starben mehrere Gegner dicht beieinander, fehlte beim Mitspieler manchmal eine ihrer Waffen am Boden, und sie ließ sich nicht aufheben. Jetzt sehen beide gleich viele.
+- **Handeln mit Auftragsgegenständen im gemeinsamen Inventar** (u307): Solange einer handelte, konnte der andere gemeinsame Auftragsgegenstände nicht abgeben, und wer handelte, konnte sie aus Versehen verkaufen. Jetzt bleiben sie beim Handeln im gemeinsamen Inventar. Wer so etwas verkaufen will, nimmt es vorher heraus.
+- **Tödliche Stürze** (u307): Wer im Kampf besiegt wird, bleibt im Coop am Boden liegen, statt zu sterben. Ein tiefer Sturz tötete bisher trotzdem. Jetzt liegt man auch danach nur am Boden, steht nach einigen Sekunden von selbst wieder auf oder wird vom Mitspieler aufgehoben. Ertrinken bleibt tödlich, und wenn beide am Boden liegen, wird wie bisher der letzte gemeinsame Stand geladen.
+- **Absturz beim Laden** (u307): Fiel beim Laden eines Spielstands gerade noch ein Gegenstand zu Boden, zum Beispiel die Waffe eines besiegten Gegners, konnte das Spiel abstürzen. Das passiert nicht mehr.
+- **New Balance: COOP in den Einstellungen** (u307): Unter Einstellungen fehlte die Zeile „COOP“, weil dort kein Platz mehr war. Man kam nur über das COOP-Menü hin. Jetzt rücken die Zeilen etwas zusammen.
+- **New Balance: Start über den GothicStarter** (u307): Wer das Spiel mit GothicStarter.exe startete, spielte ohne die Anpassungen des Coops für New Balance. Ein Partner, der Gothic2.exe direkt gestartet hatte, wurde beim Verbinden abgelehnt. Jetzt ist der Startweg egal.
+- **Skriptwerte über zwei Welten** (u307): Luden beide gemeinsam und standen in verschiedenen Welten, kam ein Wert, den die Mod gleich nach dem Laden setzte, beim anderen nie an. Aufgefallen ist das in Xeres' Rückkehr.
+
 ## 0.13.0 – Gothic 2 New Balance, verwandelte Helden, Maus im Inventar, Absturz-Korrekturen (Gothic I u306, Gothic II u306, Othello u306, Legend of Ahssun u306, Archolos u306, Xeres' Rückkehr u306, New Balance u306)
 
 Neu dabei ist Gothic 2 New Balance. Alle anderen Änderungen gelten für jedes Spiel, sofern nichts anderes dabeisteht. Geprüft sind sie in automatischen Testläufen mit Host und Client auf einem PC (Gothic 1, Gothic 2, New Balance, Othello, Legend of Ahssun, Archolos und Xeres' Rückkehr, 25. bis 27.12.2026). Von Hand auf zwei PCs sind sie noch nicht gespielt.

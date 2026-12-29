@@ -37,7 +37,8 @@ namespace GOTHIC_ENGINE {
     //  - Rad: bleibt Gothics 0x809/0x80A (hoch/runter).
     //  - Texteingabe (zCMenuItemInput::Run meldet das Eingabefeld als Empfaenger an, GetEnableHandleEvent 0x006FB970 = 1):
     //    kein Markieren; ein Linksklick schickt RETURN (= Eingabe fertig).
-    // Gothic.ini [GOTHICCOOP]: coopMenuMouse=0 schaltet alles ab; coopMenuCursor (Textur), coopMenuCursorSize (Pixel, 0 = auto).
+    // Gothic.ini [GOTHICCOOP]: coopMenuMouse=0 schaltet nur die Maus in den Menues ab (Inventar, Truhen, Pluendern und Handel behalten sie);
+    // coopMenuCursor (Textur), coopMenuCursorSize (Pixel, 0 = auto).
     //
     // v86 (Nutzer 22.10.2026: "Wenn eine Option gewaehlt ist, soll diese gewaehlt werden, auch wenn die Maus nicht draufzeigt.
     // Wenn man eine Option z. B. mit Mausrad oder Hoch/Runter waehlt, dann soll Linksklick das auswaehlen, auch wenn die Maus auf
@@ -147,18 +148,13 @@ namespace GOTHIC_ENGINE {
         if (MouseInitDone)
             return;
         MouseInitDone = true;
-        MouseEnabled = IniInt("coopMenuMouse", 1) != 0;
         MouseCursorTex = IniStr("coopMenuCursor", MouseCursorDefault().c_str());
         MouseCursorSize = IniInt("coopMenuCursorSize", 0);
         // u171: in Aufnahmen steuert die Vorfuehrung das Menue (CoopShow.cpp) - die Maus des Nutzers ueber dem Fenster verschob sonst die
         // Markierung (Probe 04.11. 17:20: "Neues Spiel" nicht erreicht)
-        if (MouseEnabled && CoopRecordMode()) {
+        if (CoopRecordMode()) {
             MouseEnabled = false;
             MouseLog("aus (Aufnahme, -coopaufnahme)");
-            return;
-        }
-        if (!MouseEnabled) {
-            MouseLog("aus (Gothic.ini [GOTHICCOOP] coopMenuMouse=0)");
             return;
         }
         MouseCursorOwn = !_stricmp(MouseCursorTex.c_str(), MOUSE_CURSOR_OWN);
@@ -177,6 +173,22 @@ namespace GOTHIC_ENGINE {
         MouseLog("an - Zeiger %s, Gr" COOP_OE "%se %s, GRawInput %s", MouseCursorTex.c_str(),
             "\xDF", MouseCursorSize > 0 ? std::to_string(MouseCursorSize).c_str() : "auto",
             MouseWrapRegistered ? "angemeldet (RegisterWrapCheck)" : "nicht gefunden - Zeiger evtl. in der Fenstermitte gefangen");
+    }
+
+    // u307 (P483, Nutzer 29.12.: "die Maus in den Menues soll optional sein, die Maus beim Inventar sollte bleiben"): Schalter Einstellungen > COOP (Gothic.ini coopMenuMouse).
+    // Gilt sofort fuer Menues, Tagebuch und Coop-Fenster; Inventar, Truhen, Pluendern und Handel behalten die Maus immer
+    static bool MenuMouseAn() {
+        static DWORD gelesen = 0;
+        static bool an = true;
+        const DWORD jetzt = GetTickCount();
+        if (!gelesen || jetzt - gelesen > 250) {
+            gelesen = jetzt ? jetzt : 1;
+            const bool neu = IniInt("coopMenuMouse", 1) != 0;
+            if (neu != an)
+                MouseLog("Maus in Menues %s (Gothic.ini [GOTHICCOOP] coopMenuMouse, P483)", neu ? "an" : "aus");
+            an = neu;
+        }
+        return an;
     }
 
     static zCView* MouseCursorView() {
@@ -1410,7 +1422,8 @@ namespace GOTHIC_ENGINE {
     // Pixel (154, 44) = (0.30078, 0.08594) der Textur. GT ersetzt den Namen beim Laden durch GOTHICCOOP_CURSOR_OTH.TGA (-C.TEX in Gothics
     // Ordner fuer vorkompilierte Texturen, assets\coop-cursor-othello.tex, tools\cursortex.py --spitze 0.30078 0.08594): derselbe Pfeil wie im
     // Menue, Spitze an derselben relativen Stelle - Othello zeichnet ihn mit unveraendertem Klickpunkt und in seiner Ebene (ueber seinen
-    // Fenstern). Gothic.ini [GOTHICCOOP] coopOthelloCursor=0 behaelt Othellos Zeiger (auch coopMenuMouse=0 und coopMenuCursor mit
+    // Fenstern). Gothic.ini [GOTHICCOOP] coopOthelloCursor=0 behaelt Othellos Zeiger (auch coopMenuMouse=0, das nur die Maus in den
+    // Menues abschaltet, und coopMenuCursor mit
     // anderer Textur lassen ihn). Haken nur unter Othello (CoopHookOffForProfile, OthelloCompat.cpp).
     static bool OthCursorWanted() {
         if (!CoopProfileIsOthello() || !zoptions)
@@ -1447,7 +1460,7 @@ namespace GOTHIC_ENGINE {
     void CoopMenuMousePulse() {
         MouseInit();
         zCMenu* menu = zCMenu::GetActive();
-        if (!MouseEnabled || !menu || !screen || screen->psizex <= 0 || screen->psizey <= 0) {
+        if (!MouseEnabled || !MenuMouseAn() || !menu || !screen || screen->psizex <= 0 || screen->psizey <= 0) {
             CoopMenuMouseHide();
             return;
         }

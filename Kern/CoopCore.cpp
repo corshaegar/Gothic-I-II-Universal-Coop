@@ -9,7 +9,7 @@ namespace GOTHIC_ENGINE {
     // OthelloCompatLog/DiagSeconds nicht (Plan Phase 1, Schritt 1). Hier steht nur engine-neutraler Code (Windows-Aufrufe,
     // keine Engine-Stelle); Othello-Eigenes bleibt in OthelloCompat.cpp.
 
-#define COOP_FASSUNG "u306"
+#define COOP_FASSUNG "u307"
 
     // Auswahl je Engine, z. B. Adressen: COOP_ENGINE_SWITCH(G1, G1A, G2, G2A). ENGINE wird erst an der Stelle des Gebrauchs
     // eingesetzt - in Mehr-Engine-Builds (MP x2/x4) bindet Interface.cpp Sources.h je Engine neu ein.
@@ -352,7 +352,9 @@ namespace GOTHIC_ENGINE {
             // u254 (P305): auch mit einer Spiel-Ini, die keine bekannte Mod nennt - Archolos aus Steam startet mit
             // -game:TheChroniclesOfMyrtana.ini, im Log eines Spielers (u252) lief darum nur das Fundament ("Mod ohne eigenes Profil").
             // Profil, Kennung (P209) und Profil-Datei dann wie ohne -game, damit beide Startwege zusammenpassen.
-            if ((p.id == COOP_PROFILE_VANILLA && ini.empty()) || (p.id == COOP_PROFILE_MOD && !known))
+            // u307 (P484, Spielstart des Nutzers 29.12.): ebenso mit Gothics eigener Ini. GothicStarter.exe startet immer mit -game:gothicgame.ini, New Balance und Archolos liefen dann ohne ihr
+            // Profil ("Gothic 2 NotR; keine Mod erkannt") und passten beim Verbinden nicht zu einem Partner, der Gothic2.exe direkt gestartet hatte
+            if (p.id == COOP_PROFILE_VANILLA || (p.id == COOP_PROFILE_MOD && !known))
                 for (const CoopModKnown& m : CoopModsKnown)
                     if (m.engine == ENGINE && m.marker && CoopProfileFileExists(CoopGameRoot() + m.marker)) {
                         known = &m;

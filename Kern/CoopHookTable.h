@@ -1,5 +1,5 @@
 // Generiert von tools\hooktable.py - nicht von Hand aendern (Quellen, G1-Classic-SDK, GT-Build Gothic1Coop.dll).
-// 8329 Funktionsanfaenge, 92 GT-Haken, 520 von GT aufgerufene Engine-Funktionen.
+// 8329 Funktionsanfaenge, 93 GT-Haken, 522 von GT aufgerufene Engine-Funktionen.
 static const DWORD CoopFnStarts[] = {
     0x00401260, 0x004012F0, 0x004013A0, 0x00401430, 0x00401C20, 0x00401D80, 0x00401D90, 0x00401DA0,
     0x00401DE0, 0x00401DF0, 0x00401E00, 0x00401E10, 0x00401E20, 0x00401E30, 0x00401E40, 0x00401E50,
@@ -1273,8 +1273,10 @@ static const CoopFnName CoopFnNames[] = {
     { 0x00607640, 0, "zCTimer::SetMotionFactor" },
     { 0x00612840, 1, "oCAIHuman::StandActions" },   // Ivk_oCAIHuman_StandActions
     { 0x006168D0, 0, "oCAIHuman_Stand::oCAIHuman_Stand_OnInit" },
+    { 0x00617810, 1, "oCAIVobMove::~oCAIVobMove" },   // Ivk_oCAIVobMove_Dtor_Coop
     { 0x006191D0, 1, "oCAIArrow::SetupAIVob" },   // Ivk_oCAIArrow_SetupAIVob_Coop
     { 0x0061A970, 0, "oCAIArrow::_CreateNewInstance" },
+    { 0x0061AF50, 0, "oCAIVobMove::_CreateNewInstance" },
     { 0x0061B9F0, 0, "oCAniCtrl_Human::InitAnimations" },
     { 0x0061C700, 0, "oCAniCtrl_Human::SearchStandAni" },
     { 0x006255E0, 0, "oCAniCtrl_Human::IsStanding" },
@@ -1620,6 +1622,7 @@ static const CoopFnName CoopFnNames[] = {
     { 0x0074AEF0, 0, "oCNpc::ReadySpell" },
     { 0x0074B090, 0, "oCNpc::UnreadySpell" },
     { 0x0074C0D0, 0, "oCNpc::GetAngles" },
+    { 0x0074C7F0, 0, "oCNpc::CreateFallDamage" },
     { 0x0074DA70, 0, "oCNpc::Turn" },
     { 0x0074ED50, 1, "oCNpc::EV_WhirlAround" },   // Ivk_oCNpc_EV_WhirlAround_Coop
     { 0x00750210, 0, "oCNpc::EV_TurnToVob" },

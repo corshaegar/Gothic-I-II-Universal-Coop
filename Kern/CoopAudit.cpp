@@ -293,6 +293,13 @@ namespace GOTHIC_ENGINE {
         return (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
     }
 
+    static bool AuditIsWindows(DWORD a) {   // u307: Datei aus dem Windows-Ordner (Grafiktreiber, D3DCOMPILER) - die greifen nicht in Gothic ein, der "Aufruf" ist dann ein Wert
+        char datei[MAX_PATH] = "", ordner[MAX_PATH] = "";
+        const void* modul = ModuleOf((const void*)a);
+        const UINT n = GetWindowsDirectoryA(ordner, MAX_PATH);
+        return modul && n && GetModuleFileNameA((HMODULE)modul, datei, MAX_PATH) && !_strnicmp(datei, ordner, n);
+    }
+
     static void AuditOwnerOf(DWORD target, std::string& owner, DWORD& off) {
         char name[MAX_PATH];
         ModuleName((const void*)target, name, sizeof(name));
@@ -342,7 +349,11 @@ namespace GOTHIC_ENGINE {
             e.va = textVa + i;
             e.len = last + 1 - i;
             e.kind = 'B';
-            for (DWORD s = e.va >= 4 ? e.va - 4 : e.va; s <= e.va; s++) {
+            // u307 (Spieltest 29.12.): neue Adresse hinter "push" oder "mov reg" (LoA 0x00791962, Othello 0x0063E10A) begann zufaellig mit E8/E9 - beim Host "Aufruf" in D3DCOMPILER_47.DLL
+            // bzw. IGC32.DLL, beim Client nicht: "Engine-Aenderungen wie beim Partner" FEHLER bei gleichen Eingriffen. Eine Adresse ist kein Aufruf
+            const unsigned char vor = i && mem[i - 1] == fil[i - 1] ? mem[i - 1] : 0;
+            const bool adresse = e.len <= 4 && (vor == 0x68 || vor == 0xA1 || vor == 0xA3 || (vor & 0xF8) == 0xB8);
+            for (DWORD s = e.va >= 4 ? e.va - 4 : e.va; s <= e.va && !adresse; s++) {
                 const unsigned char* p = (const unsigned char*)s;
                 if ((p[0] == 0xE8 || p[0] == 0xE9) && s + 5 > e.va && s >= textVa) {
                     const DWORD t = s + 5 + *(const int*)(p + 1);
@@ -358,7 +369,7 @@ namespace GOTHIC_ENGINE {
             // u298b (P456, Test Gothic 1): 1 geaendertes Byte (0x004294C6, ein Wert) hinter einem zufaelligen E9 - beim Client lag am "Ziel"
             // gerade ausfuehrbarer Speicher, beim Host nicht: "Engine-Aenderungen wie beim Partner" FEHLER bei gleichen Eingriffen. Ein
             // umgebogener Sprung in ein Trampolin aendert mindestens zwei Bytes des Abstands
-            if (e.target && e.len < 2 && e.owner == "kein Modul") {
+            if (e.target && ((e.len < 2 && e.owner == "kein Modul") || AuditIsWindows(e.target))) {
                 e.target = 0;
                 e.off = 0;
                 e.kind = 'B';
@@ -411,6 +422,12 @@ namespace GOTHIC_ENGINE {
                 if (e.owner.empty() || e.owner == "kein Modul" || e.newv == 0x7FFFFFFF) {
                     e.owner = "(Wert)";
                     e.off = 0;
+                }
+                // u307 (Spieltest 29.12., New Balance und Gothic II unsichtbar): zMouseFix ersetzt zCInput_Win32::ProcessInputEvents (G2A 0x00830BD8) erst, wenn sein Fenster einmal vorn
+                // war - auf dem versteckten Desktop nur bei einem von beiden. Betrifft nur die eigene Maus: steht in der Liste, zaehlt aber nicht zum Fingerabdruck
+                if (e.owner == "ZMOUSEFIX.DLL") {
+                    AuditList.push_back(e);
+                    continue;
                 }
                 AuditRdOwners[e.owner]++;
                 char key[160];

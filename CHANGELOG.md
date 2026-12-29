@@ -7,6 +7,28 @@ At the very bottom you will find the history before the first release: the Othel
 (github.com/corshaegar/Othello-Coop) and the unreleased versions u1–u61 that became 0.2.0. This way, every change since the very
 first version is recorded here.
 
+## 0.14.0 – Less disk space for backups, mouse in menus optional, diary in your language, the partner's potions and bonuses (Gothic I u307, Gothic II u307, Othello u307, Legend of Ahssun u307, Archolos u307, Xeres' Rückkehr u307, New Balance u307)
+
+Unless noted otherwise, all changes apply to every game.
+
+**New**
+
+- **Less disk space for backups** (u307): Every shared save is also stored in the co-op archive, and until now it stayed there forever. In Archolos this added up to more than 30 GB within a week. Now the newest 100 stay, and about every second one of the older ones, 200 at most. Saves in your save slots and the five newest of each playthrough are never deleted. The first time, the co-op only tells you about it; deleting starts the next time you launch the game. Under Settings > COOP you can choose 50, 100, 200, 500 or all. The same applies to the co-op logs.
+- **Mouse in menus can be turned off** (u307): There is now a switch for it under Settings > COOP. The mouse stays on in the inventory, at chests, while looting and while trading.
+- **Diary in your language** (u307): If the two of you played different language versions, the partner saw the diary entries in the host's language. Now everyone sees them in their own. Entries from older shared saves stay as they are.
+
+**Fixes**
+
+- **The partner's potions and bonuses** (u307): After loading together, the bonus of a timed potion stayed with the partner forever, and bonuses from weapons or jewellery to hit chance and fighting style could get stuck. Now their potions continue with the time left, and after loading they have the same values as when saving. This showed up in Archolos. Values that are already wrong in an older save stay wrong.
+- **New game for two** (u307): When the host started a brand-new game, the partner used to join with a hero from another playthrough, for example at level 15. Now the partner starts with a fresh hero as well. Each game remembers when it was started for this.
+- **Weapons of fallen enemies** (u307): When several enemies died close together, one of their weapons was sometimes missing on the ground for the partner and could not be picked up. Both now see the same number.
+- **Trading with quest items in the shared inventory** (u307): While one player was trading, the other could not hand in shared quest items, and the trading player could sell them by mistake. They now stay in the shared inventory during a trade. Take an item out first if you do want to sell it.
+- **Deadly falls** (u307): A player defeated in a fight stays down in co-op instead of dying, but a long fall still killed. Now you only go down after a fall as well, and get back up by yourself after a few seconds or are picked up by your partner. Drowning remains deadly, and if both of you are down, the last shared save is loaded as before.
+- **Crash while loading** (u307): If an item was still falling to the ground at the moment a save was loaded, for example the weapon of a defeated enemy, the game could crash. This no longer happens.
+- **New Balance: COOP in the settings** (u307): The COOP row was missing from the Settings menu because there was no room left for it. You could only get there through the co-op menu. The rows now move a little closer together.
+- **New Balance: starting through GothicStarter** (u307): If you started the game with GothicStarter.exe, the co-op ran without its adjustments for New Balance. A partner who had started Gothic2.exe directly was turned away when connecting. It no longer matters how you start the game.
+- **Script values across two worlds** (u307): If both loaded together while standing in different worlds, a value the mod set right after loading never reached the other player. It showed up in Xeres' Rückkehr.
+
 ## 0.13.0 – Gothic 2 New Balance, transformed heroes, mouse in the inventory, crash fixes (Gothic I u306, Gothic II u306, Othello u306, Legend of Ahssun u306, Archolos u306, Xeres' Rückkehr u306, New Balance u306)
 
 Gothic 2 New Balance is now supported. Everything else applies to every game unless noted otherwise. The changes were checked in automated test runs with host and client on one PC (Gothic 1, Gothic 2, New Balance, Othello, Legend of Ahssun, Archolos and Xeres' Rückkehr, 25–27 Dec 2026). They have not been played by hand on two PCs yet.

@@ -4,6 +4,8 @@
 #include <deque>
 #include <functional>
 
+#include "CoopAufraeumen.h"   // u307 (P479)
+
 namespace GOTHIC_ENGINE {
 
     // v75: Abgleich-Regeln aus dem Menue, im Coop die des Hosts (CoopDifficulty.cpp)
@@ -21,7 +23,7 @@ namespace GOTHIC_ENGINE {
     // v17:
     // - Speichert einer (Menue, Schnellspeichern von zUtilities/Othello), speichert der andere sofort
     //   in denselben Slot mit. Beide Staende bekommen dieselbe Kennung (COOPSYNC.TXT im Slot) und
-    //   werden ins Archiv saves_...\coop_archiv\<Kennung>\ kopiert. Archiviertes wird nie geloescht.
+    //   werden ins Archiv saves_...\coop_archiv\<Kennung>\ kopiert. Seit u307 (P479) duennt CoopAufraeumen.h das Archiv aus.
     // - Der Host speichert alle coopAutoSaveMinutes (Standard 10) automatisch, reihum in die
     //   reservierten Slots coopSaveSlots (Standard 6-9); der Client speichert mit.
     // - Liste im Spiel (bis u236 F9, F8/Shift+F8 blaettern, zweimal Enter laedt): ab u237 nur noch im Menue (Esc > Spielstand
@@ -83,6 +85,9 @@ namespace GOTHIC_ENGINE {
     void CoopSaveSyncSetRun(const std::string& run, const char* why);
     std::string CoopSaveSyncNewRun(const std::string& partnerName);
     void CoopSaveSyncNotePartnerNick(const std::string& nick);
+    std::string CoopLogZeilen();   // u307 (P480): CoopDialogSync.cpp
+    void CoopLogGeladen(const std::string& datei);   // u307 (P480): CoopDialogSync.cpp
+    static int CoopLogSlot = -1;   // u307 (P480): dieser Slot wird gerade geladen
     void CoopSaveSyncKnownRuns(std::set<std::string>& out);
     // u15: CoopDialogSync.cpp - Heldenwerte in globalen Skriptvariablen (D10, zur Laufzeit erkannt) als "NAME" bzw. "NAME[idx]"
     void CoopHeroVarsCapture(std::vector<std::pair<std::string, int>>& out);
@@ -116,6 +121,7 @@ namespace GOTHIC_ENGINE {
         int ask = 0;                                          // LOAD_REQ (v90): 1 Ladewunsch eines Clients, 2 Host hat keine Kopie
         long long stime = 0;                                  // Speicherzeit (Unix-Sekunden); v76 auch in COOPSYNC.TXT
         std::string run;                                      // v93: Durchlauf (JJJJ-MM-TT_hh-mm-ss_Host_Mitspieler), leer = aelter
+        long long beginn = 0;                                 // u307 (P472): Beginn dieses Spiels (Unix-Sekunden, Uhr des Hosts), 0 = unbekannt
     };
 
     // Eigener Held (v19): alles, was beim Uebernehmen einer fremden Welt erhalten bleibt.
@@ -142,6 +148,10 @@ namespace GOTHIC_ENGINE {
 #endif
         bool hasExtra = false;   // u299 (NB7): Zusatzwerte je NPC (New Balance)
         std::vector<std::pair<int, int>> extra;   // u299 (NB7): Nummer, Wert (nur Werte ungleich 0)
+        bool hasProt = false;   // u307 (P481): Schutzwerte; Traenke mit Zeit (Name, Rest in ms)
+        int prot[oEDamageIndex_MAX] = {};
+        bool hasBuffs = false;
+        std::vector<std::pair<std::string, int>> buffs;
         std::vector<std::string> gstate;   // u150 (P154): Gildenfortschritt (CoopDialogSync.cpp)
         std::vector<CoopHeroItem> items;
         // v22: eigene Lage - sonst steht man nach der Uebernahme dort, wo der Held des anderen stand
@@ -284,6 +294,7 @@ namespace GOTHIC_ENGINE {
     static std::string RemoteLoadRestoreSid;          // u55: Ladeauftrag wartet auf die eigene Kopie aus der Sicherung beim Partner
     static long long RemoteLoadRestoreUntil = 0;
     static std::string CoopLastSavedSid;              // u39: Kennung der letzten eigenen gemeinsamen Sicherung
+    static int CoopAufraeumNeu = 0;                   // u307 (P479): Sicherungen seit dem letzten Aufraeumen
     static std::string PendingArchiveOtherWorld;      // u39: Welt des Ausloesers beim Mitspeichern (aus SAVE_REQ)
     // u227 (P270): gleichzeitiges Mitspeichern - SAVE_REQ schon bei Game_SaveBegin (CoopSaveSyncOnSaveBegin)
     static std::string EarlySid;                      // Kennung, die der Partner schon zum Mitspeichern bekam
@@ -733,6 +744,7 @@ namespace GOTHIC_ENGINE {
             else if (k == "stime") m.stime = _atoi64(v.c_str());
             else if (k == "run" && v.find_first_of("\\/:*?\"<>|") == std::string::npos && v.find("..") == std::string::npos)
                 m.run = v;   // v93: wird ein Ordnername - nur sichere Zeichen
+            else if (k == "beginn") m.beginn = _atoi64(v.c_str());   // u307 (P472)
             else if (k == "v") ver = atoi(v.c_str());
             else if (k == "end") end = true;
         }
@@ -751,9 +763,9 @@ namespace GOTHIC_ENGINE {
 
     static void CoopWriteMeta(const std::string& dir, const CoopSaveMeta& m) {
         char b[2048];
-        _snprintf(b, sizeof(b), "v=2\nsid=%s\nkind=%s\nname=%s\nby=%s\nworld=%s\ntime=%s\nsrc=%s\nslot=%d\nsrcpc=%s\nbypc=%s\nsrcname=%s\nstime=%lld\nrun=%s\nend=1\n",
+        _snprintf(b, sizeof(b), "v=2\nsid=%s\nkind=%s\nname=%s\nby=%s\nworld=%s\ntime=%s\nsrc=%s\nslot=%d\nsrcpc=%s\nbypc=%s\nsrcname=%s\nstime=%lld\nrun=%s\nbeginn=%lld\nend=1\n",
             m.sid.c_str(), m.kind.c_str(), m.name.c_str(), m.by.c_str(), m.world.c_str(), m.time.c_str(), m.src.c_str(), m.slot,
-            m.srcpc.c_str(), m.bypc.c_str(), m.srcname.c_str(), m.stime, m.run.c_str());
+            m.srcpc.c_str(), m.bypc.c_str(), m.srcname.c_str(), m.stime, m.run.c_str(), m.beginn);
         b[sizeof(b) - 1] = 0;
         CoopWriteTextAtomic(dir + "COOPSYNC.TXT", b);
     }
@@ -1120,6 +1132,10 @@ namespace GOTHIC_ENGINE {
         return CoopNowText("sid") + "_" + CoopRunNamePart(hostName) + "_" + CoopRunNamePart(partnerName);
     }
 
+    // u307 (P472): wann das laufende Spiel begonnen hat ("Neues Spiel", Unix-Sekunden, Uhr des Hosts) - steht in COOPSYNC.TXT und reist mit jedem Speicher- und Ladeauftrag.
+    // 0 = unbekannt (Staende aelterer Fassungen), dann bleibt alles wie vorher
+    static long long CoopSpielBeginn = 0;
+
     static void CoopRunSet(const std::string& run, const char* why) {
         if (run == CoopCurrentRun)
             return;
@@ -1368,6 +1384,56 @@ namespace GOTHIC_ENGINE {
 #endif
     }
 
+    bool CoopSkriptHeld(int idx, bool mitHeld, const int* zahlen, int n, int& wert);   // u307 (P481): CoopDialogSync.cpp
+
+    // u307 (P481): Traenke und Speisen mit Zeit (LeGo-Buffs, in Archolos 17). Fehlt eine der Funktionen, bleibt "arten" leer, und alles hier tut nichts
+    struct CoopBuffs {
+        int hat = -1, setze = -1, weg = -1, zeiger = -1, zeit = -1, ende = 0;   // BUFF_HAS, BUFF_APPLYEXT, BUFF_REMOVEALL, GETPTR, TIMERGT; Abstand von LCBUFF._ENDTIME
+        std::vector<int> arten;                                                  // Symbolnummern der Buff-Instanzen
+    };
+
+    static const CoopBuffs& CoopBuffsLesen() {
+        static CoopBuffs b;
+        static int zahl = -1;
+        const int n = parser ? parser->symtab.table.GetNum() : 0;
+        if (n == zahl)
+            return b;
+        zahl = n;
+        b = CoopBuffs();
+        if (!n)
+            return b;
+        const int art = parser->GetIndex(zSTRING("LCBUFF")), feld = parser->GetIndex(zSTRING("LCBUFF._ENDTIME"));
+        b.hat = parser->GetIndex(zSTRING("BUFF_HAS"));
+        b.setze = parser->GetIndex(zSTRING("BUFF_APPLYEXT"));
+        b.weg = parser->GetIndex(zSTRING("BUFF_REMOVEALL"));
+        b.zeiger = parser->GetIndex(zSTRING("GETPTR"));
+        b.zeit = parser->GetIndex(zSTRING("TIMERGT"));
+        if (art < 0 || feld < 0 || b.hat < 0 || b.setze < 0 || b.weg < 0 || b.zeiger < 0 || b.zeit < 0)
+            return b;
+        zCPar_Symbol* klasse = parser->symtab.table[art];
+        b.ende = parser->symtab.table[feld]->offset;
+        for (int i = 0; i < n; i++) {
+            zCPar_Symbol* s = parser->symtab.table[i];
+            if (!s || s->type != zPAR_TYPE_INSTANCE || !(s->flags & zPAR_FLAG_CONST) || strchr(s->name.ToChar(), '.'))
+                continue;
+            zCPar_Symbol* p = s->parent;
+            for (int k = 0; k < 4 && p && p != klasse; k++)
+                p = p->parent;
+            if (p == klasse)
+                b.arten.push_back(i);
+        }
+        SaveSyncLog("Traenke mit Zeit: %d Arten in dieser Mod (P481)", (int)b.arten.size());
+        return b;
+    }
+
+    static int CoopBuffRest(const CoopBuffs& b, int art) {   // Restzeit in ms, 0 = der eigene Held hat ihn nicht
+        int jetzt = 0, griff = 0, zeiger = 0;
+        if (!CoopSkriptHeld(b.hat, true, &art, 1, griff) || !griff || !CoopSkriptHeld(b.zeiger, false, &griff, 1, zeiger) || !zeiger || !CoopSkriptHeld(b.zeit, false, NULL, 0, jetzt))
+            return 0;
+        const int rest = *(int*)(zeiger + b.ende) - jetzt;
+        return rest > 0 ? rest : 0;
+    }
+
     static CoopHero CoopHeroCapture() {
         CoopHero h;
         if (!player)
@@ -1418,6 +1484,14 @@ namespace GOTHIC_ENGINE {
             e.active = it->HasFlag(ITM_FLAG_ACTIVE) != 0;
             h.items.push_back(e);
         }
+        for (int i = 0; i < oEDamageIndex_MAX; i++)   // u307 (P481)
+            h.prot[i] = player->protection[i];
+        h.hasProt = true;
+        const CoopBuffs& buffs = CoopBuffsLesen();
+        for (int art : buffs.arten)
+            if (const int rest = CoopBuffRest(buffs, art))
+                h.buffs.push_back(std::make_pair(std::string(parser->symtab.table[art]->name.ToChar()), rest));
+        h.hasBuffs = true;
         h.valid = true;
         h.exact = true;   // v89: aktuelle Lage im laufenden Spiel
         return h;
@@ -1485,6 +1559,21 @@ namespace GOTHIC_ENGINE {
             _snprintf(b, sizeof(b), "item=%s %d %d\n", e.inst.c_str(), e.amount, e.active ? 1 : 0);
             b[sizeof(b) - 1] = 0;
             s += b;
+        }
+        if (h.hasProt) {   // u307 (P481): Schutzwerte
+            s += "prot=";
+            for (int i = 0; i < oEDamageIndex_MAX; i++) {
+                _snprintf(b, sizeof(b), "%d%s", h.prot[i], i + 1 < oEDamageIndex_MAX ? "," : "\n");
+                s += b;
+            }
+        }
+        if (h.hasBuffs) {   // u307 (P481): Traenke mit Zeit, NAME:REST;
+            s += "buff=";
+            for (auto const& e : h.buffs) {
+                _snprintf(b, sizeof(b), "%s:%d;", e.first.c_str(), e.second);
+                s += b;
+            }
+            s += "\n";
         }
         s += "end=1\n";
         if (!CoopWriteTextAtomic(dir + "COOPHERO.TXT", s))
@@ -1579,6 +1668,41 @@ namespace GOTHIC_ENGINE {
                     h.hvars.push_back({ std::string(nm), val });
             }
 #endif
+            else if (k == "prot") {   // u307 (P481): Schutzwerte; hasProt nur, wenn alle da sind
+                int a = 0;
+                bool ganz = true;
+                for (const char* p = v.c_str(); *p && a < oEDamageIndex_MAX; a++) {
+                    char* ende = NULL;
+                    const long wert = strtol(p, &ende, 10);
+                    if (ende == p) {
+                        ganz = false;
+                        break;
+                    }
+                    h.prot[a] = (int)wert;
+                    p = strchr(ende, ',');
+                    if (!p)
+                        break;
+                    p++;
+                }
+                if (ganz && a == oEDamageIndex_MAX)
+                    h.hasProt = true;
+            }
+            else if (k == "buff") {   // u307 (P481): Traenke mit Zeit, NAME:REST;
+                h.hasBuffs = true;
+                size_t s2 = 0;
+                while (s2 < v.size()) {
+                    size_t e = v.find(';', s2);
+                    if (e == std::string::npos)
+                        e = v.size();
+                    const size_t d = v.rfind(':', e);
+                    if (d != std::string::npos && d > s2) {
+                        const int rest = atoi(v.substr(d + 1, e - d - 1).c_str());
+                        if (rest > 0)
+                            h.buffs.push_back({ v.substr(s2, d - s2), rest });
+                    }
+                    s2 = e + 1;
+                }
+            }
             else if (k == "pos") {
                 if (sscanf(v.c_str(), "%f,%f,%f", &h.pos[0], &h.pos[1], &h.pos[2]) == 3)
                     h.hasPos = true;
@@ -1796,6 +1920,11 @@ namespace GOTHIC_ENGINE {
         if (leftInv || foreign)
             SaveSyncLog("eigener Held: nach dem Ablegen %d Gegenstand/Gegenst\xE4nde des Inventars und %d fremde noch in Slots (%s) - herausgenommen",
                 leftInv, foreign, slotsText.c_str());
+        // u307 (P481): Traenke mit Zeit gehoeren dem Helden aus dem geladenen Stand, nicht mir. Beenden, solange er noch seine Nummer (NPC_GETID) hat; seine Werte ersetzen wir gleich
+        const CoopBuffs& buffs = CoopBuffsLesen();
+        int egal = 0, buffsAn = 0;
+        for (int art : buffs.arten)
+            CoopSkriptHeld(buffs.weg, true, &art, 1, egal);
         CoopForEachInvItem(inv);
         int removed = 0;
         for (oCItem* it : inv) {
@@ -1819,8 +1948,20 @@ namespace GOTHIC_ENGINE {
             if (h.talValue[t] >= 0)
                 player->SetTalentValue(t, h.talValue[t]);
         }
+        // u307 (P481): LeGo merkt sich in AIVAR[AIV_TALENT] die Nummer des NPCs in dieser Welt (NPC_GETID; Archolos, LoA, Xeres). Mit der Nummer aus dem eigenen Stand gehoerte er zu einem
+        // anderen NPC oder zu keinem, und ein Trank fand den Helden beim Ablaufen nicht mehr
+        int nummer = -1;
+        if (parser->GetIndex(zSTRING("NPC_GETID")) >= 0)
+            if (zCPar_Symbol* s = parser->GetSymbol(zSTRING("AIV_TALENT")))
+                s->GetValue(nummer, 0);
         for (int i = 0; i < COOP_AIV_MAX; i++)
-            player->aiscriptvars[i] = h.aiv[i];
+            if (i != nummer)
+                player->aiscriptvars[i] = h.aiv[i];
+        for (auto const& e : h.buffs) {   // eigene Traenke laufen mit der Restzeit weiter; die Werte setzen wir unten fest, der Bonus zaehlt also nur einmal
+            const int zahlen[] = { parser->GetIndex(zSTRING(e.first.c_str())), e.second, 0, 0 };   // BUFF, TIME, REFRESH, ADDTIME
+            if (std::find(buffs.arten.begin(), buffs.arten.end(), zahlen[0]) != buffs.arten.end() && CoopSkriptHeld(buffs.setze, true, zahlen, 4, egal))
+                buffsAn++;
+        }
 
         int added = 0, equipped = 0;
         for (auto const& e : h.items) {
@@ -1872,6 +2013,17 @@ namespace GOTHIC_ENGINE {
             SaveSyncLog("eigener Held: %d Zusatzwerte zurueckgesetzt", (int)h.extra.size());
         }
 #endif
+        // u307 (P481): Anlege-Skripte (B_ADDFIGHTSKILL) haben den Kampfstil aus der Trefferchance des fremden Helden gesetzt - Talente noch einmal, danach die Schutzwerte
+        for (int t = 1; t < NPC_TAL_MAX; t++) {
+            if (h.talSkill[t] >= 0)
+                player->SetTalentSkill(t, h.talSkill[t]);
+            if (h.talValue[t] >= 0)
+                player->SetTalentValue(t, h.talValue[t]);
+        }
+        if (h.hasProt)
+            for (int i = 0; i < oEDamageIndex_MAX; i++)
+                player->protection[i] = h.prot[i];
+        SaveSyncLog("eigener Held: %d von %d Traenken mit Zeit laufen weiter, Schutzwerte %s (P481)", buffsAn, (int)h.buffs.size(), h.hasProt ? "gesetzt" : "wie im geladenen Stand");
         std::string guildText;
         if (CoopHeroGuildApply(h.gstate, guildText) >= 0)   // u150 (P154)
             SaveSyncLog("eigener Gildenfortschritt: %s", guildText.c_str());
@@ -2314,6 +2466,8 @@ namespace GOTHIC_ENGINE {
             j["stime"] = m.stime;
         if (!m.run.empty())
             j["run"] = m.run;   // v93: Durchlauf
+        if (m.beginn > 0)
+            j["beginn"] = m.beginn;   // u307 (P472)
         SaveSyncSend(j, type);
     }
 
@@ -2616,9 +2770,10 @@ namespace GOTHIC_ENGINE {
     // v55: eigener Held (COOPHERO.TXT in einem eigenen Archivordner oder Slot), dessen Datei zeitlich am naechsten an stime liegt.
     // Fremde Welten (<Kennung>__von_<Absender>) und halbe Uebertragungen (.part) zaehlen nicht.
     // v76: Zeit aus COOPSYNC.TXT (stime), sonst wie bisher das Dateidatum von COOPHERO.TXT.
-    static std::string CoopNearestOwnHeroDir(long long stime, long long& diff) {
+    static std::string CoopNearestOwnHeroDir(long long stime, long long& diff, long long beginn = 0) {
         std::string best;
         diff = -1;
+        int fremd = 0;   // u307 (P472)
         auto consider = [&](const std::string& dir) {
             if (!CoopFileExists(dir + "COOPHERO.TXT"))
                 return;
@@ -2626,6 +2781,12 @@ namespace GOTHIC_ENGINE {
             const long long t = (CoopReadMeta(dir, mm) && mm.stime > 0) ? mm.stime : CoopFileUnixTime(dir + "COOPHERO.TXT");
             if (t <= 0)
                 return;
+            // u307 (P472): Stand aus einem anderen Spiel? Kennt er seinen Beginn, entscheidet der (10 min Spielraum: beim gemeinsamen Start beginnt jeder PC fuer sich),
+            // sonst die Speicherzeit - vor dem Beginn dieses Spiels gab es seinen Helden noch nicht
+            if (beginn > 0 && (mm.beginn > 0 ? (mm.beginn > beginn + 600 || mm.beginn + 600 < beginn) : t < beginn)) {
+                fremd++;
+                return;
+            }
             const long long d = t > stime ? t - stime : stime - t;
             if (diff < 0 || d < diff) {
                 diff = d;
@@ -2644,6 +2805,8 @@ namespace GOTHIC_ENGINE {
             if (CoopReadMeta(CoopSlotDir(s), sm) && CoopMetaMine(sm))
                 consider(CoopSlotDir(s));
         }
+        if (fremd > 0)
+            SaveSyncLog("Zeitlich naechster Held: %d eigene Staende gehoeren zu einem anderen Spiel (Beginn dieses Spiels %lld) - zaehlen nicht (P472)", fremd, beginn);
         return best;
     }
 
@@ -2658,6 +2821,8 @@ namespace GOTHIC_ENGINE {
     // v93: eigene Gothic-Speicherung ohne Coop-Kennung waehrend eines Durchlaufs (Pause, Stoerung, allein weitergespielt) -
     // COOPRUN.TXT in den Slot, damit die Liste sie als lokalen Stand dieses Durchlaufs zeigen kann (kein Archiv)
     static void CoopRunTagLocal(int slot) {
+        if (slot >= 1 && CoopFileExists(CoopSlotDir(slot) + "SAVEINFO.SAV"))   // u307 (P480): auch ohne Mitspieler gespeichert - vielleicht wird der Stand spaeter gemeinsam geladen
+            CoopWriteTextAtomic(CoopSlotDir(slot) + "COOPLOG.TXT", CoopLogZeilen());
         if (slot < 1 || CoopCurrentRun.empty())
             return;
         const std::string d = CoopSlotDir(slot);
@@ -2734,6 +2899,7 @@ namespace GOTHIC_ENGINE {
         m.stime = CoopUnixNow();
         m.slot = slot;
         m.run = CoopCurrentRun;
+        m.beginn = CoopSpielBeginn;   // u307 (P472)
         SendMetaReq(SYNC_SAVE_REQ, m);
         EarlySid = m.sid;
         EarlySlot = slot;
@@ -2828,7 +2994,7 @@ namespace GOTHIC_ENGINE {
                 h = CoopHero();
                 long long diff = -1;
                 const long long stime = m.stime > 0 ? m.stime : CoopFileUnixTime(dir + "SAVEINFO.SAV");
-                const std::string nearDir = stime > 0 ? CoopNearestOwnHeroDir(stime, diff) : std::string();
+                const std::string nearDir = stime > 0 ? CoopNearestOwnHeroDir(stime, diff, m.beginn) : std::string();
                 if (!nearDir.empty() && CoopHeroRead(nearDir, h)) {
                     char b[64];
                     _snprintf(b, sizeof(b), " (%.1f h Abstand)", diff / 3600.0);
@@ -2867,6 +3033,7 @@ namespace GOTHIC_ENGINE {
 
     void CoopSaveSyncOnLoadBegin() {
         const int slot = UnionCore::SaveLoadGameInfo.slotID;
+        CoopLogSlot = slot;   // u307 (P480)
         CoopEntryVarsSlot = slot;
         const bool alone = TestLoadAlone;   // u159 (P165)
         TestLoadAlone = false;
@@ -2905,6 +3072,10 @@ namespace GOTHIC_ENGINE {
         PostTakeSidNext.clear();
         if (slot >= 1)   // v93: eigener Ladevorgang - es gilt der Durchlauf dieses Stands (auch ohne Coop; leer = aelterer Stand)
             CoopRunSet(CoopSlotRun(slot), "eigener Ladevorgang");
+        if (slot >= 1) {   // u307 (P472): der Beginn gehoert zum geladenen Stand (ohne Angabe unbekannt)
+            CoopSaveMeta alt;
+            CoopSpielBeginn = CoopReadMeta(CoopSlotDir(slot), alt) ? alt.beginn : 0;
+        }
         if (slot < 0 || !SaveSyncAktiv())
             return;
         if (CoopSyncSuspended() || alone) {   // v76: Pause/Stoerung - nur fuer mich; u159 (P165): Testlauf
@@ -2959,6 +3130,12 @@ namespace GOTHIC_ENGINE {
 
     void CoopSaveSyncWorldLoaded() {
         CoopLoadEndMs = GetCurrentMs();
+        if (CoopLogSlot >= 1) {   // u307 (P480): Das Tagebuch kommt aus dem Stand, vielleicht in der Sprache des Partners. Der Vergleichsstand (StoryTakeBaseline) entsteht erst 3 s spaeter
+            std::vector<std::uint8_t> datei;
+            if (CoopReadWholeFile(CoopSlotDir(CoopLogSlot) + "COOPLOG.TXT", datei) && !datei.empty())
+                CoopLogGeladen(std::string((const char*)&datei[0], datei.size()));
+        }
+        CoopLogSlot = -1;
         if (!JoinLoadNow)
             return;
         // v76: ein Ladevorgang auf Wunsch des Partners ist durch - Stand wieder gemeinsam
@@ -3066,7 +3243,7 @@ namespace GOTHIC_ENGINE {
             TakeJob.hero.exact = true;   // v89: Lage gehoert zu diesem Stand
             SaveSyncLog("Uebernahme %s von %s: eigener Held aus der eigenen Sicherung", sid.c_str(), src.c_str());
         }
-        else if (!player && RemoteLoad.stime > 0 && !(nearDir = CoopNearestOwnHeroDir(RemoteLoad.stime, diff)).empty() &&
+        else if (!player && RemoteLoad.stime > 0 && !(nearDir = CoopNearestOwnHeroDir(RemoteLoad.stime, diff, RemoteLoad.beginn)).empty() &&
             CoopHeroRead(nearDir, TakeJob.hero)) {
             // v55 (Nutzer: "der Held, der von der Zeit am naechsten zu dem geladenen Save ist"): normaler Spielstand des Hosts aus
             // dem Hauptmenue - hier gibt es noch keinen aktuellen Helden.
@@ -3577,6 +3754,7 @@ namespace GOTHIC_ENGINE {
         m.run = e.contains("run") && e.at("run").is_string() ? e.at("run").get<std::string>() : std::string();   // v93
         if (m.run.find_first_of("\\/:*?\"<>|") != std::string::npos || m.run.find("..") != std::string::npos)
             m.run.clear();   // wird ein Ordnername - nur sichere Zeichen
+        m.beginn = e.contains("beginn") && e.at("beginn").is_number() ? e.at("beginn").get<long long>() : 0;   // u307 (P472)
         return m;
     }
 
@@ -3599,7 +3777,7 @@ namespace GOTHIC_ENGINE {
     // Seite nach einer gemeinsamen Sicherung, bei der beide in verschiedenen Welten waren, die Dateien der Welt des Partners aus
     // dessen Archivkopie dieser Kennung (FILE_REQ mit "only"/"wx": NEWWORLD.SAV, TRIGGERS.NEWWORLD.NEWWORLD.SAV - CRC und Manifest
     // wie sonst geprueft) und legt sie
-    //  - als <Kennung>__von_<PC>_welt ins Archiv (nie geloescht; F9-Liste zeigt es nicht, Laden aus dem Archiv legt es wieder darueber),
+    //  - als <Kennung>__von_<PC>_welt ins Archiv (F9-Liste zeigt es nicht, Laden aus dem Archiv legt es wieder darueber),
     //  - in den eigenen Slot dieser Kennung (nie die Datei der eigenen Welt) und
     //  - nach Saves\current, wenn das die letzte eigene Sicherung ist und ich seitdem nicht selbst in jener Welt war (Dateizeit) -
     //    wechsle ich spaeter dorthin, laedt Gothic den Stand des Partners.
@@ -3933,7 +4111,7 @@ namespace GOTHIC_ENGINE {
     // - Nach jeder gemeinsamen Sicherung (Ausloeser: bei SAVE_ACK des Partners; Mitspeichernder: nach dem eigenen Archiv) holt jeder
     //   PC den Stand des Partners zu dieser Kennung im Hintergrund (FILE_REQ "bk"; der Partner schickt seine eigene Kopie gedrosselt
     //   ueber BkOutQueue; geprueft wie jede Uebertragung: Reihenfolge, Groesse, CRC, Manifest) und legt ihn als <Kennung>__von_<PC>
-    //   ab - genau dort sucht auch die Uebernahme (CoopPartnerCopyDir), sie muss ihn dann nicht mehr holen. Nie geloescht.
+    //   ab - genau dort sucht auch die Uebernahme (CoopPartnerCopyDir), sie muss ihn dann nicht mehr holen.
     // - Fehlt einem PC beim Laden auf Wunsch des Partners seine eigene Kopie der Kennung (HandleRemoteLoad - bis u54 nahm er dann die
     //   Welt und, ohne aktuellen Helden, sogar den Helden des Ladenden), holt er sie erst von dort zurueck (FILE_REQ "bk" + "back"): der
     //   Partner schickt <Kennung>__von_<mein PC>, nach einer neuen PC-Kennung (Saves samt coop_archiv weg) die Kopie mit meinem
@@ -4770,6 +4948,7 @@ namespace GOTHIC_ENGINE {
                 RemoteLoad = MetaFromJson(e);
                 RemoteLoad.by = by;
                 CoopRunSet(RemoteLoad.run, "Ladeauftrag des Partners");   // v93: geladen wird der Durchlauf dieses Stands
+                CoopSpielBeginn = RemoteLoad.beginn;   // u307 (P472)
                 if (!RemoteLoad.srcname.empty() && RemoteLoad.srcpc != CoopMyPc())
                     CoopPartnerNick = RemoteLoad.srcname;
                 if (RemoteLoad.src.empty())
@@ -4943,8 +5122,10 @@ namespace GOTHIC_ENGINE {
         m.stime = CoopUnixNow();   // v76 (S9): Speicherzeit selbst merken - Dateidaten aendern sich beim Kopieren/Empfangen
         m.slot = slot;
         m.run = PendingArchiveRun;   // v93: Archiv im Ordner des Durchlaufs, reist mit SAVE_REQ zum Partner
+        m.beginn = CoopSpielBeginn;   // u307 (P472)
         CoopWriteMeta(dir, m);
         CoopHeroWrite(dir, CoopHeroCapture());   // v19: eigener Held zu dieser Kennung
+        CoopWriteTextAtomic(dir + "COOPLOG.TXT", CoopLogZeilen());   // u307 (P480): reist mit dem Stand zum Partner
         CoopInfoWrite(dir, slot);                 // v76: Beschreibung fuer die Vorschau-Liste
         // v76 (S2): Archiv pruefen; schlaegt es fehl, gibt es keinen Ladeauftrag/keine Uebernahme auf diesen Stand
         const int n = CoopArchiveDir(dir, m.sid, NULL, &m.mh);
@@ -4953,8 +5134,10 @@ namespace GOTHIC_ENGINE {
             ChatLog(CoopTr("Sicherung konnte nicht archiviert werden - siehe Coop-Log (Platte voll?).", "Backup could not be archived - see coop log (disk full?)."), zCOLOR(255, 80, 80, 255));
         if (m.kind == "sicherung")
             return;   // Sicherung vor einer Uebernahme: nur lokal
-        if (n > 0)
+        if (n > 0) {
             CoopLastSavedSid = m.sid;   // u39: Weltstand-Tausch schreibt nur fuer die letzte Sicherung nach Saves\current
+            CoopAufraeumNeu++;   // u307 (P479)
+        }
         if (EnterJob.on && m.kind == "weltwechsel" && slot == EnterJob.slot) {   // u47: Kennung der Sicherung vor dem Betreten
             EnterJob.sid = n > 0 ? m.sid : std::string();
             if (n <= 0)
@@ -5193,6 +5376,8 @@ namespace GOTHIC_ENGINE {
         CoopActiveRemoteRun = RemoteSave.run;   // v93: Mitspeichern gehoert zum Durchlauf des Ausloesers
         if (!RemoteSave.run.empty())
             CoopRunSet(RemoteSave.run, "Mitspeichern");
+        if (RemoteSave.beginn > 0)   // u307 (P472)
+            CoopSpielBeginn = RemoteSave.beginn;
         const bool gespeichert = CoopDoSave(RemoteSave.slot, RemoteSave.name.empty() ? "Coop " + RemoteSave.time : RemoteSave.name);
         CoopActiveRemoteSid.clear();
         if (!gespeichert)   // u299 (NB9): die Mod lehnt ab - der Auftrag bleibt der naechste
@@ -5580,6 +5765,7 @@ namespace GOTHIC_ENGINE {
         DivergedHero.valid = false;
         JoinPending = false;
         CoopRunSet(std::string(), "neues Spiel");   // v93: beim gemeinsamen Start setzt CoopNewGame.cpp den neuen Durchlauf
+        CoopSpielBeginn = CoopUnixNow();   // u307 (P472)
         SaveSyncLog("Neues Spiel - offene Auftraege und gemerkter Held verworfen");
     }
 
@@ -5799,10 +5985,76 @@ namespace GOTHIC_ENGINE {
             CoopBackupBeforeLoad = CoopConfig["coopBackupBeforeLoad"].get<bool>();
     }
 
+    // u307 (P479, Nutzer 29.12.: "die hundert neusten Saves/Logs behalten, von den aelteren soll jeder zweite geloescht werden, maximal 200"): Coop-Archiv und Logs ausduennen
+    // (CoopAufraeumen.h). Einmal 60 s nach dem ersten Spielbild, danach nach je 10 neuen Sicherungen. Beim allerersten Mal nur ankuendigen - geloescht wird ab dem naechsten Spielstart
+    static CoopAufraeumer& Aufraeumer = *new CoopAufraeumer();   // nie freigeben: beim Beenden darf sein Faden noch laufen
+
+    static int CoopAufraeumZahl(const char* key, int def) {   // 0 = alle behalten, 1-4 wie im Menue, sonst die Zahl selbst
+        static const int zahlen[] = { 0, 50, 100, 200, 500 };
+        const int i = IniInt(key, def);
+        return i <= 0 ? 0 : i < 5 ? zahlen[i] : i < 20 ? 20 : i;
+    }
+
+    static void CoopAufraeumPulse() {
+        if (CoopWpIsWorld())
+            return;
+        static long long erstes = 0, letzter = 0;
+        static bool lief = false;
+        const long long jetzt = GetCurrentMs();
+        const bool luecke = letzter != 0 && jetzt > letzter + 5000;   // Hauptmenue oder Laden dazwischen: die Liste gilt nicht mehr
+        letzter = jetzt;
+        if (!erstes)
+            erstes = jetzt;
+        const bool laden = IsLoadingLevel || RemoteLoadPending || TakeJob.active;
+        const bool frei = !laden && PendingArchiveSlot < 0 && EarlySlot < 0 && MenuSaveWaitSlot < 0 && RemoteSaveQueue.empty() && WxQueue.empty() && BkQueue.empty()
+            && BkOutQueue.empty() && FilesIn.empty() && FileOutQueue.empty() && !zCMenu::GetActive();
+        char text[320];
+        if (Aufraeumer.Laeuft()) {
+            if (laden || luecke)
+                Aufraeumer.Abbruch();
+            else if (Aufraeumer.Bereit() && Aufraeumer.staendeFallen > 0 && !IniInt("coopArchivHinweis", 0)) {
+                Aufraeumer.Abbruch();
+                IniSetInt("coopArchivHinweis", 1);
+                // Gothic schreibt die ini erst beim Beenden. Nach einem Absturz waere der Merker weg, und es wuerde jedes Mal nur angekuendigt
+                WritePrivateProfileStringA("GOTHICCOOP", "coopArchivHinweis", "1", (CoopGameRoot() + "\\System\\Gothic.ini").c_str());
+                _snprintf(text, sizeof(text), CoopTr("Coop-Archiv: %d Sicherungen. Ab dem n\xE4" "chsten Spielstart bleiben die %d neuesten, von den \xE4lteren wird etwa jede zweite gel\xF6scht. Einstellungen > COOP.",
+                    "Coop archive: %d backups. From the next start on the newest %d stay, about every other older one is deleted. Settings > COOP."), Aufraeumer.staende, Aufraeumer.archivMax / 2);
+                text[sizeof(text) - 1] = 0;
+                ChatLog(text);
+            }
+            if (Aufraeumer.Takt(frei))
+                CoopArchiveIndexValid = false;
+            if (Aufraeumer.Fertig()) {
+                SaveSyncLog("Aufgeraeumt (P479): %d von %d Staenden und %d von %d Logs geloescht, %lld MB, Stufe %d, %d nicht verschiebbar%s%s", Aufraeumer.staendeWeg, Aufraeumer.staende,
+                    Aufraeumer.logsWeg, Aufraeumer.logZahl, Aufraeumer.bytes / 1048576, Aufraeumer.stufe, Aufraeumer.gescheitert, Aufraeumer.fehler.empty() ? "" : ", ", Aufraeumer.fehler.c_str());
+                if (Aufraeumer.staendeWeg > 0 && Aufraeumer.bytes >= 500LL * 1048576) {
+                    _snprintf(text, sizeof(text), CoopTr("Coop-Archiv aufger\xE4umt: %d alte Sicherungen gel\xF6scht, %.1f GB frei geworden.", "Coop archive cleaned up: %d old backups deleted, %.1f GB freed."),
+                        Aufraeumer.staendeWeg, Aufraeumer.bytes / 1073741824.0);
+                    text[sizeof(text) - 1] = 0;
+                    ChatLog(text);
+                }
+            }
+            return;
+        }
+        if (!frei || jetzt < erstes + 60000 || (lief && CoopAufraeumNeu < 10))
+            return;
+        lief = true;
+        CoopAufraeumNeu = 0;
+        Aufraeumer.saves = CoopSavesDir();
+        Aufraeumer.archiv = CoopArchiveRoot();
+        Aufraeumer.logs = CoopGameRoot() + "\\CoopLogs\\";
+        Aufraeumer.archivMax = CoopAufraeumZahl("coopArchivBehalten", 3);
+        Aufraeumer.logMax = CoopAufraeumZahl("coopLogBehalten", IniInt("coopArchivBehalten", 3));
+        Aufraeumer.schutz = { CoopLastSavedSid, CoopLastLoadSid, CoopLastRestoredSid, EnterJob.sid, PendingArchiveSid, PostTakeSid, PostTakeSidNext, TakeJob.sid };
+        if (Aufraeumer.archivMax > 0 || Aufraeumer.logMax > 0)
+            Aufraeumer.Start();
+    }
+
     // Am Ende von Game_Loop: kann einen Ladevorgang ausloesen, danach laeuft in diesem Frame nichts mehr.
     void CoopSaveSyncPulse() {
         HandleHeroApply();   // v76: auch ohne Verbindung zu Ende bringen - der Auftrag kam aus einem Coop-Ladevorgang
         CoopMoveResetPulse();   // u10: CoopPlace.cpp (bis u9 HandleMoveReset)
+        CoopAufraeumPulse();   // u307 (P479)
         if (HandleOwnListLoad())   // v91: auch ohne Coop (Liste im Esc-Menue)
             return;
         if (MenuSaveWaitSlot >= 0 && (IsLoadingLevel || !SaveSyncAktiv())) {   // u293 (P391)

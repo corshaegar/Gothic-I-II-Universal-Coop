@@ -1183,16 +1183,30 @@ namespace GOTHIC_ENGINE {
     static CoopTruheBestand TruheHandelGeliehen;
     static bool TruheHandelAktiv = false;
 
+    // u307 (P476, Lauf in New Balance am 28.12.): Auftragsgegenstaende bleiben beim Handeln im Coop-Inventar. Sonst lagen sie so lange beim Handelnden: Der Partner konnte sie in der Zeit
+    // nicht abgeben, und der Handelnde konnte sie verkaufen. Wer so etwas verkaufen will, nimmt es vorher heraus
+    static bool TruheIstAuftrag(int idx) {
+        oCItem* it = CreateCoopItem(idx);
+        const bool mi = CoopIstMission(it);
+        if (it)
+            it->Release();
+        return mi;
+    }
+
     static void TruheHandelBeginn() {
         if (TruheHandelAktiv || !TruheCoop() || !player || !parser || !CoopTruheObj)
             return;
         TruhePruefeHier();
         const CoopTruheBestand b = TruheBekannt;
-        int n = 0;
+        int n = 0, bleibt = 0;
         for (const auto& e : b) {
             const int idx = parser->GetIndex(zSTRING(e.first.c_str()));
             if (idx <= 0 || e.second <= 0)
                 continue;
+            if (TruheIstAuftrag(idx)) {   // u307 (P476)
+                bleibt += e.second;
+                continue;
+            }
             const int got = -TruheAendernHier(e.first, -e.second);
             if (got <= 0)
                 continue;
@@ -1212,6 +1226,8 @@ namespace GOTHIC_ENGINE {
         }
         TruhePruefeHier();
         TruheHandelAktiv = true;
+        if (bleibt > 0)
+            TruheLog("Handel beginnt: %d Auftragsgegenstaende bleiben im Coop-Inventar (P476)", bleibt);
         if (n > 0) {
             ChatLog(string::Combine(CoopTr("Handel: %i Gegenst" "\xE4" "nde aus dem Coop-Inventar liegen bei dir.", "Trade: %i items from the coop inventory are with you."), n),
                 zCOLOR(200, 220, 255, 255));

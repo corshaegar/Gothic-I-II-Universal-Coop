@@ -12,7 +12,8 @@ namespace GOTHIC_ENGINE {
     //   (DropUnconscious, Leben 1) und nimmt keinen Schaden mehr (OnDamage-Haken). Gothics/Othellos ZS_Unconscious endet, sobald
     //   Npc_GetStateTime > HAI_TIME_UNCONSCIOUS (20 s): solange er liegen bleibt, setzt GT die Zeit je Bild auf 0, zum Aufstehen auf 9999 -
     //   ZS_Unconscious_End steht dann mit AI_StandUp ganz normal wie nach einem K.o. auf. Nicht im Wasser (Ertrinken bleibt Tod); ohne
-    //   Taeter (Sturz, Skript) bleibt es Tod (Wiederbeleben wie bisher); nicht verwandelt, nicht in der Pause, nur mit Mitspieler.
+    //   Taeter (Skript) bleibt es Tod (Wiederbeleben wie bisher); nicht verwandelt, nicht in der Pause, nur mit Mitspieler.
+    //   u307 (P477, Nutzer 28.12.2026: "ich dachte man kann nicht sterben"): auch ein toedlicher Sturz legt ihn nur noch hin, bis u306 war er wirklich tot.
     //   Aufstehen, wenn der Kampf vorbei ist, entscheidet der Host (er fuehrt die NPCs): 3 s lang kein NPC im Kampf mit einem Coop-Spieler
     //   im Umkreis von 20 m, fruehestens 5 s nach dem Umfallen; beim Client schickt er "auf". Speichern geht nicht, solange einer liegt.
     // - P364 Liegen bzw. sind alle Coop-Spieler tot, sterben alle wirklich; der Host laedt nach 10 s (u291, P377: 5 s) den neuesten gemeinsamen Stand des
@@ -47,6 +48,10 @@ namespace GOTHIC_ENGINE {
     static bool CoopFaelltGleich = false;                        // toedlicher Abzug ohne Treffer: faellt im naechsten Bild um
     static oCNpc* CoopFaelltTaeter = NULL;                       // nur nach dem Blick in die Liste der Welt benutzen
     static oCNpc* CoopTestTaeter = NULL;                         // Coop-Test
+    // u307 (P477): Sturz - die Engine rechnet ihn als Treffer ohne Taeter (oCNpc::CreateFallDamage)
+    static bool CoopTrefferSturz = false;                        // der Treffer, den die Engine gerade rechnet, ist ein Sturz (Hooks.cpp)
+    static bool CoopFaelltSturz = false;                         // CoopFaelltGleich kommt von einem Sturz
+    static bool CoopLiegtSturz = false;                          // er liegt nach einem Sturz - vielleicht ganz ohne Kampf
 
     static void LiegenLog(const char* fmt, ...) {
         char buf[600];
@@ -155,8 +160,8 @@ namespace GOTHIC_ENGINE {
     }
 
     static bool CoopLiegenDarf(oCNpc* killer) {
-        if (!killer || killer == player)
-            return false;   // Sturz, Skript: Tod wie bisher
+        if ((!killer || killer == player) && !CoopTrefferSturz)
+            return false;   // Skript: Tod wie bisher
         const int bs = player->GetBodyState();
         if (bs == BS_SWIM || bs == BS_DIVE)
             return false;   // Ertrinken bleibt Tod
@@ -182,6 +187,7 @@ namespace GOTHIC_ENGINE {
         player->SetAttribute(NPC_ATR_HITPOINTS, 1);
         CoopLiegtHier = true;
         CoopLiegtAuf = false;
+        CoopLiegtSturz = false;
         CoopKampfGeloggt = false;
         CoopLiegtSeit = CurrentMs;
         player->DropUnconscious(0.0f, killer);
@@ -201,15 +207,27 @@ namespace GOTHIC_ENGINE {
         }
         if (!CoopLiegenDarf(killer))
             return false;
+        if (CoopTrefferSturz) {   // u307 (P477): die Engine spielt gleich noch die Landung - er faellt erst im naechsten Bild um
+            player->SetAttribute(NPC_ATR_HITPOINTS, 1);
+            CoopFaelltGleich = CoopFaelltSturz = true;
+            CoopFaelltTaeter = NULL;
+            return true;
+        }
         CoopLiegenHinlegen(killer, "");
         return true;
+    }
+
+    // u307 (P477): nach einem Sturz gab es vielleicht gar keinen Kampf
+    static const char* CoopAufstehText() {
+        return CoopLiegtSturz ? CoopTr("Du stehst wieder auf.", "You get back up.")
+            : CoopTr("Der Kampf ist vorbei - du stehst wieder auf.", "The fight is over - you get back up.");
     }
 
     // u303 (NB42, P446, Durchsicht New Balance 26.12.2026): Drachenfeuer, Flaechenschaden der Bosse, Gift, Blutung und Brand zieht die Mod selbst ab
     // (Npc_ChangeAttribute im Skript, oCNpc::ChangeAttribute aus ihrer DLL) - ohne Treffer der Engine, also ohne oCNpc::DoDie mit Taeter. Der Held war dann
     // wirklich tot statt am Boden; die Skripte setzten daraufhin den Bosskampf zurueck (HEROISDEAD), auch wenn der Mitspieler noch kaempfte. Und wer schon
     // lag, starb am Gift. Jetzt gilt P363 auch hier: Ein Liegender verliert nichts mehr. Kaempft gerade ein Gegner im Umkreis von 50 m, bleibt ein Lebenspunkt,
-    // und der Held faellt im naechsten Bild um - nicht mitten im Skript, DropUnconscious setzt SELF um. Ohne Gegner (Falle, Sturz, Hunger) bleibt es Tod.
+    // und der Held faellt im naechsten Bild um - nicht mitten im Skript, DropUnconscious setzt SELF um. Ohne Gegner (Falle, Hunger) bleibt es Tod; Sturz: P477.
     // Allgemein
     static oCNpc* CoopLiegenTaeter() {
         if (CoopTestTaeter)
@@ -256,14 +274,18 @@ namespace GOTHIC_ENGINE {
         if (!CoopFaelltGleich)
             return;
         CoopFaelltGleich = false;
+        const bool sturz = CoopFaelltSturz;
+        CoopFaelltSturz = false;
         oCWorld* w = ogame ? ogame->GetGameWorld() : NULL;
         oCNpc* taeter = NULL;
         for (auto* l = w ? CoopWorldNpcListFirst(w) : NULL; l && !taeter; l = l->next)
             if (l->data && l->data == CoopFaelltTaeter)
                 taeter = l->data;
         CoopFaelltTaeter = NULL;
-        if (!CoopLiegtHier && !player->IsDead() && CoopLiegenBereit())
-            CoopLiegenHinlegen(taeter, ", Schaden der Mod (P446)");
+        if (!CoopLiegtHier && !player->IsDead() && CoopLiegenBereit()) {
+            CoopLiegenHinlegen(taeter, sturz ? ", Sturz (P477)" : ", Schaden der Mod (P446)");
+            CoopLiegtSturz = sturz;
+        }
     }
 
     // RemoteNpc.cpp (SYNC_REVIVED an mich, waehrend ich liege)
@@ -469,7 +491,7 @@ namespace GOTHIC_ENGINE {
                 else if (CurrentMs > s + 3000 && CurrentMs > CoopLiegtSeit + 5000) {
                     CoopKampfFreiSeit.erase(ich);
                     CoopLiegenAufstehen("Kampf vorbei", false);
-                    ChatLog(string(CoopTr("Der Kampf ist vorbei - du stehst wieder auf.", "The fight is over - you get back up.")), zCOLOR(160, 230, 160, 255));
+                    ChatLog(string(CoopAufstehText()), zCOLOR(160, 230, 160, 255));
                 }
             }
         }
@@ -595,7 +617,7 @@ namespace GOTHIC_ENGINE {
         }
         else if (op == "auf" && !ServerThread && CoopLiegtHier) {
             CoopLiegenAufstehen("Kampf vorbei (Host)", false);
-            ChatLog(string(CoopTr("Der Kampf ist vorbei - du stehst wieder auf.", "The fight is over - you get back up.")), zCOLOR(160, 230, 160, 255));
+            ChatLog(string(CoopAufstehText()), zCOLOR(160, 230, 160, 255));
         }
         else if (op == "tot" && !ServerThread)
             CoopLiegenAlleBesiegt();
@@ -609,7 +631,7 @@ namespace GOTHIC_ENGINE {
 
     // Plugin.cpp (Game_LoadEnd_SaveGame): nach dem Laden liegt niemand mehr
     void CoopLiegenNachLaden() {
-        CoopLiegtHier = CoopLiegtAuf = CoopLiegenEcht = CoopUntenGemeldet = CoopFaelltGleich = false;
+        CoopLiegtHier = CoopLiegtAuf = CoopLiegenEcht = CoopUntenGemeldet = CoopFaelltGleich = CoopFaelltSturz = CoopLiegtSturz = false;
         CoopFaelltTaeter = NULL;
         CoopLiegtPartner.clear();
         CoopKampfFreiSeit.clear();

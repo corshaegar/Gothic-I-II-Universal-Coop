@@ -516,7 +516,7 @@ namespace GOTHIC_ENGINE {
         return best;
     }
 
-    static oCItem* FindLooseItem(const std::string& inst, const zVEC3& p, float maxDist) {
+    static oCItem* FindLooseItem(const std::string& inst, const zVEC3& p, float maxDist, bool (*auslassen)(oCItem*) = NULL) {   // u307 (P474): auslassen
         const int idx = parser->GetIndex(zSTRING(inst.c_str()));
         if (idx < 0)
             return NULL;
@@ -525,7 +525,7 @@ namespace GOTHIC_ENGINE {
         float bestD = maxDist;
         for (int i = 0; i < vobs.GetNumInList(); i++) {
             oCItem* it = zDYNAMIC_CAST<oCItem>(vobs.GetSafe(i));
-            if (!it || it->GetInstance() != idx || !CoopItemLiegtFrei(it))
+            if (!it || it->GetInstance() != idx || !CoopItemLiegtFrei(it) || (auslassen && auslassen(it)))
                 continue;
             const float d = CoopDist(it->GetPositionWorld(), p);
             if (d < bestD) {
@@ -1759,10 +1759,21 @@ namespace GOTHIC_ENGINE {
         return true;
     }
 
+    // u307 (P474): Client - was hier zu einer Meldung des Hosts gehoert (angelegt oder erkannt), mit seiner Lage; nur als Schluessel benutzt
+    static std::map<oCItem*, zVEC3> NpcDropsHier;
+
+    static bool NpcDropVergeben(oCItem* it) {
+        if (NpcDrops.count(it))
+            return true;
+        auto h = NpcDropsHier.find(it);
+        return h != NpcDropsHier.end() && CoopDist(h->second, it->GetPositionWorld()) < 5.f;
+    }
+
     static void NpcDropsClear() {
         for (auto const& kv : NpcDrops)
             kv.first->Release();
         NpcDrops.clear();
+        NpcDropsHier.clear();   // u307 (P474)
     }
 
     // Haken (Hooks.cpp DoDropVob; unten DropFromSlot, DoThrowVob): npc hat vob eben in die Welt gebracht
@@ -1877,8 +1888,11 @@ namespace GOTHIC_ENGINE {
             kopieVerringern("Host hob es auf, bevor es lag");
             return;
         }
-        oCItem* da = FindLooseItem(inst, p, 50.f);
-        if (da && !NpcDrops.count(da)) {
+        // u307 (P474, Testlauf b378 in New Balance: vier Goblins fielen dicht beieinander, die vierte Keule lag 25 cm neben der dritten - "liegt hier schon", der Client
+        // sah nur drei; im Lauf davor beim Aufheben "HOST nahm ITMW_1H_BAU_MACE ... hier nicht gefunden"): ein Stueck gehoert nur zu einer Meldung
+        oCItem* da = FindLooseItem(inst, p, 50.f, NpcDropVergeben);
+        if (da) {
+            NpcDropsHier[da] = da->GetPositionWorld();
             WorldSyncLog("%s: %s bei %s vom Host - liegt hier schon", by.c_str(), inst.c_str(), CoopPosKey(p).c_str());
             kopieVerringern("lag hier schon");   // u291 (P383): auch dann hat die Kopie die Waffe noch im Inventar
             return;
@@ -1894,6 +1908,7 @@ namespace GOTHIC_ENGINE {
         it->SetPositionWorld(p);
         ogame->GetGameWorld()->AddVob(it);
         WorldSyncApplying--;
+        NpcDropsHier[it] = it->GetPositionWorld();   // u307 (P474)
         it->Release();
         CoopNpcDropsSpawned++;
         WorldSyncLog("%s: %s bei %s vom Host - hier angelegt", by.c_str(), inst.c_str(), CoopPosKey(p).c_str());

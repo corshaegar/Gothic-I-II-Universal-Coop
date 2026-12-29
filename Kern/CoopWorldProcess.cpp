@@ -382,6 +382,22 @@ namespace GOTHIC_ENGINE {
         VirtualProtect(p, 1, old, &old);
         FlushInstructionCache(GetCurrentProcess(), p, 2);
         WpLog("Einzelinstanz-Sperre \"Lock_...\" %s aufgehoben (WinMain %p: jne -> jmp, nur im Speicher)", where, (void*)p);
+        // u307 (P486, Nutzer 29.12.: "kannst du die tests nicht seperat machen damit ich es einfach starten kann"): Testlauf und Weltprozess legten die Sperre trotzdem unter dem Namen des Spiels an.
+        // Solange einer davon lief, beendete sich jedes danach gestartete Gothic ohne ein Wort. Sie bekommen einen eigenen Namen: push "Lock_%s" vor dem sprintf in WinMain (G2A 0x00502EE6,
+        // G1 0x004F3F76, beide 0x3C vor dem jne) zeigt auf unseren Text
+        static char eigen[40];
+        _snprintf(eigen, sizeof(eigen) - 1, "LockCoop%lu_%%s", GetCurrentProcessId());
+        unsigned char* q = p - 0x3C;
+        if (q[0] != 0x68 || IsBadReadPtr(*(const void**)(q + 1), 6) || strncmp(*(const char**)(q + 1), "Lock_", 5) != 0) {
+            WpLog("Einzelinstanz-Sperre: Name bei %p unerwartet (%02X) - bleibt", (void*)q, q[0]);
+            return;
+        }
+        if (!VirtualProtect(q + 1, 4, PAGE_EXECUTE_READWRITE, &old))
+            return;
+        *(const char**)(q + 1) = eigen;
+        VirtualProtect(q + 1, 4, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), q, 5);
+        WpLog("Einzelinstanz-Sperre unter eigenem Namen (P486) - ein Gothic des Spielers startet auch daneben");
     }
 
     // Plugin.cpp Game_Entry (nur im Weltprozess, so frueh wie moeglich)
@@ -922,7 +938,7 @@ namespace GOTHIC_ENGINE {
             kept++;
     }
 
-    // Logs des Weltprozesses (system\*.log, Log*.txt seines Ordners) nach <Spiel>\CoopLogs\Weltprozess\<Zeit>\ - nie loeschen.
+    // Logs des Weltprozesses (system\*.log, Log*.txt seines Ordners) nach <Spiel>\CoopLogs\Weltprozess\<Zeit>\ (alte duennt CoopAufraeumen.h aus, P479).
     // Vor jedem Start (GD3D11 leert sein Log beim Start, GT haengt an) und bevor der alte Ordner entfernt wird.
     static void WpArchiveCopyLogs(const std::string& copyRoot, const char* why) {
         const std::string sys = copyRoot + "\\system\\";

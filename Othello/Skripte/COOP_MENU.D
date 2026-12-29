@@ -1075,8 +1075,12 @@ instance MENU_OPT_COOP(C_MENU_DEF)
 	items[6] = "MENUITEM_OPTCOOP_HELP";
 	items[7] = "MENUITEM_OPTCOOP_LANG";
 	items[8] = "MENUITEM_OPTCOOP_LANG_CHOICE";
-	items[9] = "MENUITEM_OPTCOOP_BACK";
-	items[10] = "MENUITEM_OPTCOOP_VERSION";
+	items[9] = "MENUITEM_OPTCOOP_MAUS";
+	items[10] = "MENUITEM_OPTCOOP_MAUS_CHOICE";
+	items[11] = "MENUITEM_OPTCOOP_ARCHIV";
+	items[12] = "MENUITEM_OPTCOOP_ARCHIV_CHOICE";
+	items[13] = "MENUITEM_OPTCOOP_BACK";
+	items[14] = "MENUITEM_OPTCOOP_VERSION";
 	defaultoutgame = 1;
 	defaultingame = 1;
 	flags = flags | MENU_SHOW_INFO;
@@ -1185,6 +1189,72 @@ instance MENUITEM_OPTCOOP_LANG_CHOICE(C_MENU_ITEM_DEF)
 	flags = flags & ~IT_SELECTABLE;
 	flags = flags | IT_TXT_CENTER;
 	
+};
+
+// u307 (P483): Maus in den Menues abschaltbar (Inventar, Truhen, Pluendern und Handel behalten sie)
+instance MENUITEM_OPTCOOP_MAUS(C_MENU_ITEM_DEF)
+{
+	backpic = MENU_ITEM_BACK_PIC;
+	text[0] = "Maus in Menüs";
+	text[1] = "Mauszeiger in Menüs, Tagebuch und Coop-Fenstern. Im Inventar und beim Handeln bleibt die Maus immer an.";
+	fontname = MENU_FONT_SMALL;
+	posx = 1000;
+	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 500;
+	dimx = 3800;
+	dimy = 400;
+	onselaction[0] = SEL_ACTION_UNDEF;
+	flags = flags | IT_EFFECTS_NEXT;
+	userString[2] = "Mouse in menus"; userString[3] = "Mouse pointer in menus, journal and coop windows. In the inventory and when trading the mouse always stays on.";
+};
+
+instance MENUITEM_OPTCOOP_MAUS_CHOICE(C_MENU_ITEM_DEF)
+{
+	backpic = MENU_CHOICE_BACK_PIC;
+	type = MENU_ITEM_CHOICEBOX;
+	text[0] = "aus|an";
+	fontname = MENU_FONT_SMALL;
+	posx = 5000;
+	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 500 + 25;
+	dimx = MENU_SLIDER_DX;
+	dimy = MENU_CHOICE_DY;
+	onchgsetoption = "coopMenuMouse";
+	onchgsetoptionsection = "GOTHICCOOP";
+	flags = flags & ~IT_SELECTABLE;
+	flags = flags | IT_TXT_CENTER;
+	userString[2] = "off|on";
+};
+
+// u307 (P479): Zahl der gemeinsamen Sicherungen, die der Coop aufhebt
+instance MENUITEM_OPTCOOP_ARCHIV(C_MENU_ITEM_DEF)
+{
+	backpic = MENU_ITEM_BACK_PIC;
+	text[0] = "Sicherungen behalten";
+	text[1] = "So viele gemeinsame Spielstände und Logs hebt der Coop auf. Von den älteren wird etwa jeder zweite gelöscht.";
+	fontname = MENU_FONT_SMALL;
+	posx = 1000;
+	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 900;
+	dimx = 3800;
+	dimy = 400;
+	onselaction[0] = SEL_ACTION_UNDEF;
+	flags = flags | IT_EFFECTS_NEXT;
+	userString[2] = "Backups to keep"; userString[3] = "How many shared saves and logs the coop keeps. Of the older ones about every other one is deleted.";
+};
+
+instance MENUITEM_OPTCOOP_ARCHIV_CHOICE(C_MENU_ITEM_DEF)
+{
+	backpic = MENU_CHOICE_BACK_PIC;
+	type = MENU_ITEM_CHOICEBOX;
+	text[0] = "alle|50|100|200|500";
+	fontname = MENU_FONT_SMALL;
+	posx = 5000;
+	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 900 + 25;
+	dimx = MENU_SLIDER_DX;
+	dimy = MENU_CHOICE_DY;
+	onchgsetoption = "coopArchivBehalten";
+	onchgsetoptionsection = "GOTHICCOOP";
+	flags = flags & ~IT_SELECTABLE;
+	flags = flags | IT_TXT_CENTER;
+	userString[2] = "all|50|100|200|500";
 };
 
 // u226 (P263-P267): Coop-Tasten (ersetzt die Auswahl coopInvKey - jede Taste, auch fuers Coop-Inventar) und Mitspieler-Anzeige

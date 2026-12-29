@@ -1,6 +1,8 @@
 // Supported with union (c) 2020 Union team
 // Union SOURCE file
 
+#include "CoopTextSchluessel.h"   // u307 (P480)
+
 namespace GOTHIC_ENGINE {
 
     // --- Dialoge: nur einer je NPC, von aussen beobachtbar (v26), Fortschritt + Ueberspringen (v27) -----
@@ -634,6 +636,8 @@ namespace GOTHIC_ENGINE {
     static bool StoryCfgRead = false;
     static long long StoryNextMs = 0;
     static std::vector<int> StoryBaseInts;
+    static std::vector<int> StoryLoadInts;       // u307 (P471): Skriptwerte am Ende des Ladens, vor dem ersten Spielbild
+    static bool StoryLoadOffen = false;          // u307 (P471): der Unterschied dazu ist noch nicht verschickt
     static std::map<std::string, CoopDlgTopic> StoryBaseLog;
     static std::vector<std::deque<long long>> StoryChangeTimes;
     static std::vector<char> StoryNoisy;
@@ -1488,11 +1492,104 @@ namespace GOTHIC_ENGINE {
         }
     }
 
+    // u307 (P480, Nutzer 29.12.: "dass die Tagebuch eintraege in der Sprache von Host sind und nciht in der Sprache des jeweiligen Spielers"): Mit jedem Tagebuchtext reist ein Schluessel
+    // (CoopTextSchluessel.h), der Empfaenger setzt seinen eigenen Text ein. Im eigenen Tagebuch und in allen Vergleichen stehen immer die eigenen Texte
+    struct CoopTextSkripte {
+        zCPar_Symbol* S(int i) { return parser->symtab.table[i]; }
+        int Zahl() { return parser ? parser->symtab.table.GetNum() : 0; }
+        const char* Name(int i) { return S(i)->name.ToChar(); }
+        const char* Text(int i) {
+            zCPar_Symbol* s = S(i);
+            return s && s->type == zPAR_TYPE_STRING && (s->flags & zPAR_FLAG_CONST) && s->ele == 1 && s->stringdata ? s->stringdata->ToChar() : NULL;
+        }
+        int Adresse(int i) {
+            zCPar_Symbol* s = S(i);
+            return s && (s->type == zPAR_TYPE_FUNC || s->type == zPAR_TYPE_PROTOTYPE || s->type == zPAR_TYPE_INSTANCE) && (s->flags & zPAR_FLAG_CONST) && !(s->flags & zPAR_FLAG_EXTERNAL) &&
+                s->single_intdata > 0 && s->single_intdata < parser->stack.stacksize && !strchr(s->name.ToChar(), '.') ? s->single_intdata : -1;
+        }
+        bool Funktion(int i) { return S(i)->type == zPAR_TYPE_FUNC; }
+        int Finde(const char* n) { return parser->GetIndex(zSTRING(n)); }
+        const unsigned char* Code() { return parser->stack.stack; }
+        int Groesse() { return parser->stack.stacksize; }
+    };
+    static CoopTextSkripte TextSkripte;
+    static CoopTextOrte<CoopTextSkripte> TextOrte;
+    static int TextGetauscht = 0;   // Texte, die hier durch den eigenen ersetzt wurden (Log, Coop-Test)
+
+    static std::string TextEigen(const std::string& schluessel, const std::string& sonst) {
+        if (schluessel.empty() || TextOrte.Anzahl(TextSkripte, sonst.c_str()))   // der Text steht so in den eigenen Skripten: gleiche Sprache, er bleibt
+            return sonst;
+        const char* t = TextOrte.Eigen(TextSkripte, schluessel);
+        if (!t)
+            return sonst;
+        TextGetauscht++;
+        return t;
+    }
+
+    // Zum Stand: je Text eine Zeile "<Pruefsumme> <Schluessel>" (COOPLOG.TXT). Die Pruefsumme sagt dem Ladenden, welcher Text gemeint ist
+    std::string CoopLogZeilen() {
+        std::set<std::string> zeilen;
+        auto dazu = [&](const char* t) {
+            const std::string k = TextOrte.Schluessel(TextSkripte, t);
+            char b[16];
+            _snprintf(b, sizeof(b), "%08x ", CoopTextSumme(t));
+            if (!k.empty())
+                zeilen.insert(b + k + "\n");
+        };
+        oCLogManager& lm = oCLogManager::GetLogManager();
+        for (auto* it = lm.m_lstTopics.GetNextInList(); parser && it; it = it->GetNextInList())
+            if (oCLogTopic* tp = it->GetData()) {
+                dazu(tp->m_strDescription.ToChar());
+                for (auto* e = tp->m_lstEntries.GetNextInList(); e; e = e->GetNextInList())
+                    if (oCLogEntry* le = e->GetData())
+                        dazu(le->m_strDescription.ToChar());
+            }
+        std::string s = "v=1\n";
+        for (auto const& z : zeilen)
+            s += z;
+        return s;
+    }
+
+    // Nach dem Laden eines Stands: Texte im Tagebuch, die aus einer anderen Sprache kommen, durch die eigenen ersetzen (datei = Inhalt von COOPLOG.TXT)
+    void CoopLogGeladen(const std::string& datei) {
+        std::map<unsigned, std::string> schluessel;
+        for (size_t p = 0; p < datei.size();) {
+            size_t e = datei.find('\n', p);
+            if (e == std::string::npos)
+                e = datei.size();
+            std::string z = datei.substr(p, e - p);
+            while (!z.empty() && z.back() == '\r')
+                z.pop_back();
+            if (z.size() > 9 && z[8] == ' ')
+                schluessel[strtoul(z.substr(0, 8).c_str(), NULL, 16)] = z.substr(9);
+            p = e + 1;
+        }
+        const int vorher = TextGetauscht;
+        auto tausche = [&](zSTRING& t) {
+            auto f = schluessel.find(CoopTextSumme(t.ToChar()));
+            if (f == schluessel.end())
+                return;
+            const std::string alt = t.ToChar(), neu = TextEigen(f->second, alt);
+            if (neu != alt)
+                t = zSTRING(neu.c_str());
+        };
+        oCLogManager& lm = oCLogManager::GetLogManager();
+        for (auto* it = lm.m_lstTopics.GetNextInList(); parser && it; it = it->GetNextInList())
+            if (oCLogTopic* tp = it->GetData()) {
+                tausche(tp->m_strDescription);
+                for (auto* e = tp->m_lstEntries.GetNextInList(); e; e = e->GetNextInList())
+                    if (oCLogEntry* le = e->GetData())
+                        tausche(le->m_strDescription);
+            }
+        DialogLog("Tagebuch: %d Schluessel zum Stand, %d Texte in die eigene Sprache geholt (P480)", (int)schluessel.size(), TextGetauscht - vorher);
+    }
+
     // Tagebuch-Thema vorher (oder NULL = neu) gegen jetzt; Unterschied als {t, c, s?, e[]}. AddEntry haengt hinten an:
     // Listenfolge = zeitliche Folge.
     static bool DlgTopicDiff(const CoopDlgTopic* before, const CoopDlgTopic& now, json& jt) {
         jt = json();
         jt["t"] = now.t;
+        jt["tk"] = TextOrte.Schluessel(TextSkripte, now.t.c_str());   // u307 (P480)
         jt["c"] = now.sec;
         bool changed = !before;
         std::set<std::string> old;
@@ -1503,12 +1600,15 @@ namespace GOTHIC_ENGINE {
             changed = true;
         }
         json e = json::array();
+        json ek = json::array();
         for (auto& s : now.e)
             if (!old.count(s)) {
                 e.push_back(s);
+                ek.push_back(TextOrte.Schluessel(TextSkripte, s.c_str()));   // u307 (P480)
                 changed = true;
             }
         jt["e"] = e;
+        jt["ek"] = ek;
         return changed;
     }
 
@@ -2187,6 +2287,39 @@ namespace GOTHIC_ENGINE {
         return true;
     }
 
+    // u307 (P481): Skriptfunktion mit dem eigenen Helden als erstem Parameter und Zahlen dahinter, z. B. BUFF_APPLYEXT(NPC, BUFF, TIME, REFRESH, ADDTIME). zCParser::CallFunc kennt keine
+    // Instanzen (G2A 0x007929F0: nur int, float, string). Ein Skript legt sie als Symbolnummer auf den Stapel (PUSHINST), der Anfang der Funktion holt daraus den Zeiger.
+    // mitHeld = false: nur Zahlen. Rueckgabe false = passt nicht, dann ist nichts gelaufen; wert = Rueckgabe der Funktion (0 ohne)
+    bool CoopSkriptHeld(int idx, bool mitHeld, const int* zahlen, int n, int& wert) {
+        wert = 0;
+        zCPar_Symbol* f = (idx >= 0 && parser) ? parser->GetSymbol(idx) : NULL;
+        const int held = parser ? parser->GetIndex(zSTRING("HERO")) : -1;
+        zCPar_Symbol* h = held >= 0 ? parser->GetSymbol(held) : NULL;
+        if (!f || !player || f->type != zPAR_TYPE_FUNC || (f->flags & zPAR_FLAG_EXTERNAL) || ((f->flags & zPAR_FLAG_RETURN) && f->offset != zPAR_TYPE_INT) ||
+            (int)f->ele != n + (mitHeld ? 1 : 0) || f->single_intdata <= 0 || zCParser::GetParser() != parser || (mitHeld && (!h || (void*)h->offset != (void*)player)))
+            return false;
+        for (int k = 0; k < (int)f->ele; k++) {
+            zCPar_Symbol* p = parser->GetSymbol(idx + 1 + k);
+            if (!p || (int)p->type != (mitHeld && !k ? zPAR_TYPE_INSTANCE : zPAR_TYPE_INT))
+                return false;
+        }
+        zCPar_Symbol* selbst = parser->GetSymbol(zSTRING("SELF"));
+        void* alt = selbst ? (void*)selbst->offset : NULL;
+        parser->SetInstance(zSTRING("SELF"), player);
+        if (mitHeld)
+            parser->datastack.Push(held);
+        for (int k = 0; k < n; k++)
+            DialogPushInt(zahlen[k]);
+        const int altFunk = parser->curfuncnr;
+        parser->curfuncnr = idx;
+        parser->DoStack(f->single_intdata);
+        if (f->flags & zPAR_FLAG_RETURN)
+            wert = parser->PopDataValue();
+        parser->curfuncnr = altFunk;
+        parser->SetInstance(zSTRING("SELF"), alt);
+        return true;
+    }
+
     // --- v92 (nur Othello): Ruf und Spielstart-Bonus beim Partner --------------------------------------------------------
     //
     // Test v91: "Ruf bei Altem Lager nicht synchronisiert beim Client". Der Wert kam an (Spielstaende beider PCs: REPUTATIONOC = 1),
@@ -2345,6 +2478,11 @@ namespace GOTHIC_ENGINE {
         }
         int n = 0;
         for (auto& jt : l) {
+            if (jt.contains("tk"))   // u307 (P480): eigener Text zum Schluessel; ohne Schluessel (aeltere Fassung, zusammengesetzt) bleibt der gesendete. Der Aufrufer liest die Liste danach weiter
+                jt["t"] = TextEigen(jt["tk"].get<std::string>(), jt.at("t").get<std::string>());
+            if (jt.contains("e") && jt.contains("ek") && jt["ek"].size() == jt["e"].size())
+                for (size_t i = 0; i < jt["e"].size(); i++)
+                    jt["e"][i] = TextEigen(jt["ek"][i].get<std::string>(), jt["e"][i].get<std::string>());
             const std::string t = jt.at("t").get<std::string>();
             zSTRING topic(t.c_str());
             oCLogTopic* tp = DialogFindTopic(t);
@@ -4070,10 +4208,16 @@ namespace GOTHIC_ENGINE {
                     else
                         StoryBaseInts[slot->second] = val;
                 }
+                if (StoryLoadOffen && !delta && slot != DlgSlotIndex.end() && slot->second < (int)StoryLoadInts.size())   // u307 (P471): auch aus der Kopie des Ladens kein Echo
+                    StoryLoadInts[slot->second] = maske ? CoopModMaskMerge(StoryLoadInts[slot->second], v.at(3).get<int>(), val) : val;
             }
         // v92: Kapitel-Bildschirm des Partners (IntroduceChapter, siehe CoopExtIntroduceChapter)
         // v94 (Test v93: "Kapitel 1 hat beim Client direkt getriggert"): erst, wenn das Gespraech des Absenders hier zu Ende ist
         if (e.contains("ch") && e["ch"].is_array() && e["ch"].size() == 5 && gameMan) {
+            if (e.contains("chk") && e["chk"].is_array() && e["chk"].size() == 2)   // u307 (P480)
+                for (int i = 0; i < 2; i++)
+                    if (e["ch"][i].is_string() && e["chk"][i].is_string())
+                        e["ch"][i] = TextEigen(e["chk"][i].get<std::string>(), e["ch"][i].get<std::string>());
             if (DialogPartnerTalking(by)) {
                 ChapterPending.push_back({ by, e["ch"], CurrentMs });
                 DialogLog("Kapitel-Bildschirm von %s: %s - erst nach seinem Gespr\xE4" "ch", by.c_str(),
@@ -4374,6 +4518,49 @@ namespace GOTHIC_ENGINE {
         DialogLog("Story-Abgleich: %u Variablen (%s), %d Tagebuch-Themen aus dem Weltwechsel -> Partner", (unsigned)v.size(), names.c_str(), nl);
     }
 
+    // u307 (P471; Xeres, Schritt 102: MOD_HEREK_LEBT und MOD_MUD_LEBT nach dem gemeinsamen Laden in zwei Welten verschieden): Was eine Dauerfunktion der Mod in den 3 s zwischen dem
+    // Laden und dem Vergleichsstand setzt, schluckte dieser - der Partner erfuhr es nie. Die Init-Skripte sind am Ende des Ladens schon gelaufen, sie stehen in der Kopie. Allgemein
+    static void StoryTakeLoad() {
+        DlgBuildIntSlots();
+        StoryLoadInts.resize(DlgIntSlots.size());
+        for (size_t i = 0; i < DlgIntSlots.size(); i++) {
+            int v = 0;
+            DlgIntSlots[i].sym->GetValue(v, DlgIntSlots[i].idx);
+            StoryLoadInts[i] = v;
+        }
+        StoryLoadOffen = true;
+    }
+
+    // Nach StoryTakeBaseline: der Unterschied zur Kopie geht einmal hinaus, nur wenn ein Mitspieler in einer anderen Welt steht (in derselben setzen beide dasselbe). Zaehler ("deltaVars")
+    // nicht: Beide PCs zaehlen beim Laden selbst
+    static void StorySendLoad() {
+        if (!StoryLoadOffen)
+            return;
+        StoryLoadOffen = false;
+        if ((!ServerThread && !ClientThread) || !CoopJemandWoanders() || StoryLoadInts.size() != StoryBaseInts.size() || StoryBaseInts.size() != DlgIntSlots.size())
+            return;
+        json v = json::array();
+        std::string names;
+        for (size_t i = 0; i < DlgIntSlots.size(); i++) {
+            const int cur = StoryBaseInts[i], old = StoryLoadInts[i];
+            const char* nm = DlgIntSlots[i].sym->name.ToChar();
+            if (cur == old || StoryNoisy[i] || StoryIgnored(nm) || DlgGuildVars.count(DlgIntSlots[i].sym) || CoopModDeltaVar(nm) ||
+                !StoryValueOk(cur, nm) || !StoryValueOk(old, nm) || DlgStartVarHold(DlgIntSlots[i].sym, cur, old))
+                continue;
+            StoryChangeTimes[i].push_back(CurrentMs);   // setzte der Partner denselben Wert anders, behaelt der Host seinen (P236)
+            v.push_back(DlgVarEntry(DlgIntSlots[i].sym, DlgIntSlots[i].idx, cur, old));
+            if (names.size() < 300)
+                names += (names.empty() ? "" : ", ") + std::string(nm) + "=" + std::to_string(cur);
+        }
+        if (v.empty())
+            return;
+        json j;
+        j["q"] = 1;
+        j["v"] = v;
+        DialogSend(j, SYNC_DIALOG_STATE);
+        DialogLog("Story-Abgleich: %u Variablen (%s) gleich nach dem Laden gesetzt -> Partner in einer anderen Welt (P471)", (unsigned)v.size(), names.c_str());
+    }
+
     // u140 (P140): Spielstaende von vor P138. Vom Test-Fenster (b74, 05:13): Der Client sprach mit dem Drachen, die gemeinsame Sicherung enthielt die Welt des
     // Hosts mit flags = 2, abgeglichen waren die Infos und DRAGONTALK_EXIT_FREE = 0. Nach dem Laden war der Drache auf beiden PCs unsterblich, ein Gespraech
     // nicht mehr moeglich, die Hauptgeschichte hing. Wer DIA_DRAGON_*_EXIT gehoert hat, hat den Schutz aufgehoben (das Skript setzt flags = 0) - steht er noch,
@@ -4414,6 +4601,7 @@ namespace GOTHIC_ENGINE {
             StorySendLevelChange();   // u140 (P139)
             DlgDragonsHeal();         // u140 (P140): vor dem Vergleichsstand - jeder PC heilt selbst
             StoryTakeBaseline();
+            StorySendLoad();   // u307 (P471)
             return;
         }
         DlgBuildIntSlots();
@@ -6165,6 +6353,7 @@ namespace GOTHIC_ENGINE {
         const int r = OrigIntroduceChapter ? OrigIntroduceChapter() : 0;
         json j;
         j["ch"] = json::array({ title.ToChar(), sub.ToChar(), tex.ToChar(), snd.ToChar(), ms });
+        j["chk"] = json::array({ TextOrte.Schluessel(TextSkripte, title.ToChar()), TextOrte.Schluessel(TextSkripte, sub.ToChar()) });   // u307 (P480)
         DialogSend(j, SYNC_DIALOG_STATE);
         DialogLog("Kapitel-Bildschirm %s (%s) - auch beim Partner", title.ToChar(), sub.ToChar());
         return r;
@@ -7260,6 +7449,9 @@ namespace GOTHIC_ENGINE {
         LastLineMsg.clear();
         TrackHero = CoopDialogLineTrack();
         TrackNpc = CoopDialogLineTrack();
+        StoryLoadOffen = false;
+        if ((ServerThread || ClientThread) && !StoryLevelChange)   // u307 (P471): beim Weltwechsel vergleicht StorySendLevelChange mit dem Stand davor
+            StoryTakeLoad();
         StoryReady = false;   // neuer Vergleichsstand nach dem Laden (Init-Skripte abwarten)
         NpcNeu.clear();   // u302 (NB36, P437)
         StoryNextMs = GetCurrentMs() + 3000;

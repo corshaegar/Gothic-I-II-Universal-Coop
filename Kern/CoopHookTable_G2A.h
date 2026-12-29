@@ -1,5 +1,5 @@
 // Generiert von tools\hooktable.py - nicht von Hand aendern (Quellen, G2-Addon-SDK, GT-Build Gothic2Coop.dll).
-// 8600 Funktionsanfaenge, 98 GT-Haken, 549 von GT aufgerufene Engine-Funktionen.
+// 8600 Funktionsanfaenge, 99 GT-Haken, 552 von GT aufgerufene Engine-Funktionen.
 static const DWORD CoopFnStarts[] = {
     0x004010C0, 0x00401160, 0x00401550, 0x00401600, 0x00401D60, 0x00401EC0, 0x00401ED0, 0x00401EE0,
     0x00401F20, 0x00401F30, 0x00401F40, 0x00401F50, 0x00401F60, 0x00401F70, 0x00401F80, 0x00401F90,
@@ -1255,6 +1255,7 @@ static const CoopFnName CoopFnNames[] = {
     { 0x005FE1D0, 0, "zCVob::OnMessage" },
     { 0x005FE1E0, 0, "zCVob::zCVob_OnInit" },
     { 0x005FE470, 0, "zCVob::~zCVob" },
+    { 0x005FE8F0, 0, "zCVob::SetAI" },
     { 0x005FE940, 0, "zCVob::SetVobPresetName" },
     { 0x005FE960, 0, "zCVob::GetRigidBody" },
     { 0x005FF140, 0, "zCVob::Archive" },
@@ -1331,6 +1332,7 @@ static const CoopFnName CoopFnNames[] = {
     { 0x006802E0, 0, "oCNpc::ReadySpell" },
     { 0x00680480, 0, "oCNpc::UnreadySpell" },
     { 0x00681680, 0, "oCNpc::GetAngles" },
+    { 0x00681DA0, 0, "oCNpc::CreateFallDamage" },
     { 0x00683000, 0, "oCNpc::Turn" },
     { 0x00684BF0, 1, "oCNpc::EV_WhirlAround" },   // Ivk_oCNpc_EV_WhirlAround_Coop
     { 0x00686160, 0, "oCNpc::EV_TurnToVob" },
@@ -1359,8 +1361,10 @@ static const CoopFnName CoopFnNames[] = {
     { 0x006900E0, 1, "zCViewDraw::Render" },   // Ivk_zCViewDraw_Render_Coop
     { 0x006905C0, 0, "zCViewDraw::GetScreen" },
     { 0x00698EA0, 1, "oCAIHuman::StandActions" },   // Ivk_oCAIHuman_StandActions
+    { 0x0069F370, 1, "oCAIVobMove::~oCAIVobMove" },   // Ivk_oCAIVobMove_Dtor_Coop
     { 0x006A10E0, 1, "oCAIArrow::SetupAIVob" },   // Ivk_oCAIArrow_SetupAIVob_Coop
     { 0x006A2DC0, 0, "oCAIArrow::_CreateNewInstance" },
+    { 0x006A3360, 0, "oCAIVobMove::_CreateNewInstance" },
     { 0x006A4010, 0, "oCAniCtrl_Human::InitAnimations" },
     { 0x006A4D20, 0, "oCAniCtrl_Human::SearchStandAni" },
     { 0x006ADEE0, 0, "oCAniCtrl_Human::IsStanding" },

@@ -70,6 +70,7 @@ namespace GOTHIC_ENGINE {
         static const uint oCNpc_PutInInv                   = COOP_ENGINE_SWITCH(0x006A4FF0, 0x006D7AC0, 0x006EA870, 0x00749350);   // oCNpc::oCItem* PutInInv( oCItem* ) - Haken PutInInv (E2)
         static const uint oCNpc_DropFromSlot               = COOP_ENGINE_SWITCH(0x006A6270, 0x006D8DD0, 0x006EBAE0, 0x0074A660);   // oCNpc::oCVob* DropFromSlot( TNpcSlot* ) - Haken aus der Hand in die Welt (u156, P161; CoopWorldSync.cpp)
         static const uint oCNpc_DoThrowVob                 = COOP_ENGINE_SWITCH(0x006A13C0, 0x006D3B30, 0x006E6620, 0x007450B0);   // oCNpc::int DoThrowVob( zCVob*, float ) - Haken geworfen (u156, P161)
+        static const uint oCAIVobMove_Dtor                 = COOP_ENGINE_SWITCH(0x00617810, 0x0063AAA0, 0x00642BA0, 0x0069F370);   // oCAIVobMove::~oCAIVobMove() - Haken fallender Gegenstand (u307, P478)
         static const uint oCAIArrow_SetupAIVob             = COOP_ENGINE_SWITCH(0x006191D0, 0x0063C620, 0x00644880, 0x006A10E0);   // oCAIArrow::void SetupAIVob( zCVob*, zCVob*, zCVob* ) - Haken Geschoss eines NPCs (u156, P161; einziger Aufrufer DoShootArrow, G1 und G2A geprueft)
     static const uint oCNpc_RemoveFromInv              = COOP_ENGINE_SWITCH(0x006A5260, 0x006D7D40, 0x006EAAE0, 0x007495A0);   // oCNpc::oCItem* RemoveFromInv( oCItem*, int ) - u279 (P356): Rune vorher aus dem Zauberbuch
         static const uint oCMobContainer_Insert            = COOP_ENGINE_SWITCH(0x00683E80, 0x006B3A00, 0x006C7F30, 0x00725FC0);   // oCMobContainer::void Insert( oCItem* ) - Haken Truhe einlegen (E1)

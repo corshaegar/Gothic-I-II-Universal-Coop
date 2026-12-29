@@ -267,6 +267,8 @@ namespace GOTHIC_ENGINE {
         if (!IniHas("coopBodyMesh")) { IniSetInt("coopBodyMesh", 0); written++; }
         if (!IniHas("coopBody")) { IniSetInt("coopBody", JsonInt("bodyTextVarNr", MyBodyTextVarNr)); written++; }
         if (!IniHas("coopSkin")) { IniSetInt("coopSkin", DefaultBodyTexColorNr); written++; }
+        if (!IniHas("coopMenuMouse")) { IniSetInt("coopMenuMouse", 1); written++; }             // u307 (P483): Maus in Menues an
+        if (!IniHas("coopArchivBehalten")) { IniSetInt("coopArchivBehalten", 3); written++; }   // u307 (P479): 0 alle, 1 50, 2 100, 3 200, 4 500
         CoopCamDefaults();
         CoopDiffDefaults();
         CoopTruheDefaults();

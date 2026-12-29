@@ -122,6 +122,14 @@ namespace GOTHIC_ENGINE {
         return it == CoopPeerWorlds.end() || !it->second.key || !mine || it->second.key == mine;
     }
 
+    // u307 (P471): steht ein Mitspieler sicher in einer anderen Welt als ich? Unbekannt gilt als nein
+    bool CoopJemandWoanders() {
+        for (auto& p : CoopPeerWorlds)
+            if (!CoopPlayerInMyWorld(p.first))
+                return true;
+        return false;
+    }
+
     // Client ohne Host in seiner Welt? Dann spielt er sie selbst wie ohne Coop: eigene NPC-KI, -Animationen und -Kampfwerte,
     // Treffer der NPCs auf den eigenen Helden, "Leben der Gegner" selbst gesetzt. Bis u28 galten NPCs beim Client immer als
     // Puppen des Hosts (Hooks.cpp: StartAni, StartAIState, OnDamage_Hit, StandActions; CoopDifficulty.cpp) - allein in einer
