@@ -29,8 +29,9 @@ Renderer
   Fehlte GD3D11, hat der Installer GD3D11 v17.9.7 (offizielles Release, GPL-3.0, Text in system\COPYING) mitinstalliert.
 
 SaveBoost (nur Gothic 2)
-  system\GothicCoop\SaveBoost.dll – schnelleres Speichern und Laden, ein eigenes Programm vom Autor dieses Coops. Es läuft erst, wenn der
-  Schalter unter Einstellungen > COOP auf „an“ steht, und ist nicht Teil der Coop-DLL. In Archolos bleibt es aus. Es gibt keinerlei Gewährleistung.
+  system\GothicCoop\SaveBoost.dll – schnelleres Speichern und Laden, ein eigenes Programm vom Autor dieses Coops. Es ist ab Werk an und
+  lässt sich unter Einstellungen > COOP abschalten. Lizenz wie der Coop (AGPL-3.0), Quelltext im Ordner SaveBoost des Repos
+  https://github.com/corshaegar/Gothic-I-II-Universal-Coop. Es gibt keinerlei Gewährleistung.
 
 Gothic, Othello, Union
   Gothic-, Othello- und Union-Dateien gehören ihren Rechteinhabern und stehen nicht unter der Lizenz des Coops. Union 1.0m

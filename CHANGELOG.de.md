@@ -6,6 +6,22 @@ Jeder Abschnitt nennt die Projektversion und für jedes Spiel und jede Mod die C
 oben. Ganz unten folgt die Vorgeschichte: der Othello-Coop 0.1.0–0.1.2 (github.com/corshaegar/Othello-Coop) und die
 unveröffentlichten Fassungen u1–u61, aus denen 0.2.0 hervorging. So ist hier jede Änderung seit der allerersten Fassung festgehalten.
 
+## 0.16.0 – SaveBoost ab Werk an und jetzt auch in Archolos, kürzere Ladezeiten (Gothic I u310, Gothic II u310, Othello u310, Legend of Ahssun u310, Archolos u310, Xeres' Rückkehr u310, New Balance u310)
+
+Sofern nichts anderes dabeisteht, gelten alle Änderungen für jedes Spiel.
+
+**Neu**
+
+- **SaveBoost ist ab Werk an** (u310, Gothic II): Das schnelle Speichern und Laden muss niemand mehr einschalten. Abschalten geht unter Einstellungen > COOP und gilt ab dem nächsten Spielstart. Wer schon 0.15.0 benutzt hat, stellt den Schalter einmal selbst auf „an“, weil sich das Spiel dort „aus“ gemerkt hat.
+- **SaveBoost läuft jetzt in Archolos** (u310): Bisher stürzte Archolos damit nach dem Laden ab, darum war es dort gesperrt. SaveBoost und die Mod hängten sich an derselben Stelle ins Spiel, und das vertrug sich nicht. Das ist behoben, auch für andere Mods, deren Skripte sich so einhängen (LeGo).
+- **Schnelleres Speichern** (u310): Mit SaveBoost steht das Spiel beim Speichern kaum noch still, auf dem Testrechner in Archolos 0,27 statt 2,8 Sekunden, in Gothic II 0,15 statt 1,3 und in Legend of Ahssun 0,54 statt 3,5 Sekunden.
+- **Schnelleres Laden** (u310): Zusammen mit SaveBoost lädt Archolos auf dem Testrechner im laufenden Spiel in 1,9 statt 6,0 Sekunden und aus dem Hauptmenü in 3,1 statt 9,3 Sekunden. In Gothic II sind es 0,6 statt 1,7 und 1,0 statt 1,8 Sekunden, in Legend of Ahssun 2,0 statt 7,3 und 2,5 statt 7,1 Sekunden. Einen Teil davon spart die neue Fassung des Renderers (coop14), der Installer bringt sie mit. In Gothic I und Othello spart sie nur beim Laden aus dem Hauptmenü etwas, rund 0,1 Sekunden. Am Bild ändert sich nichts.
+- **Quelltext von SaveBoost** (u310): Er liegt jetzt im Ordner `SaveBoost` dieses Repos, unter derselben Lizenz wie der Coop.
+
+**Korrekturen**
+
+- **Neuer Speicherplatz in den Mods** (u310): Mit SaveBoost scheiterte in Legend of Ahssun das Speichern auf einen noch nie benutzten Platz mit der Meldung „Datei konnte nicht erstellt werden“. Jetzt klappt es, auch in Archolos.
+
 ## 0.15.0 – Speicherbedarf bis zur Hälfte gesenkt, kein Absturz beim Laden, SaveBoost, Gespräche, die in einen Kampf führen (Gothic I u309, Gothic II u309, Othello u309, Legend of Ahssun u309, Archolos u309, Xeres' Rückkehr u309, New Balance u309)
 
 Sofern nichts anderes dabeisteht, gelten alle Änderungen für jedes Spiel.

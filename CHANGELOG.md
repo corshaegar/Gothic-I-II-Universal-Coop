@@ -7,6 +7,22 @@ At the very bottom you will find the history before the first release: the Othel
 (github.com/corshaegar/Othello-Coop) and the unreleased versions u1–u61 that became 0.2.0. This way, every change since the very
 first version is recorded here.
 
+## 0.16.0 – SaveBoost on by default and now in Archolos as well, shorter loading times (Gothic I u310, Gothic II u310, Othello u310, Legend of Ahssun u310, Archolos u310, Xeres' Rückkehr u310, New Balance u310)
+
+Unless noted otherwise, all changes apply to every game.
+
+**New**
+
+- **SaveBoost is on by default** (u310, Gothic II): Nobody has to switch on the faster saving and loading any more. You can switch it off under Settings > COOP; that takes effect at the next game start. If you already used 0.15.0, set the switch to “on” once yourself, because the game remembered “off” there.
+- **SaveBoost now works in Archolos** (u310): Until now, Archolos crashed with it after loading, so it was blocked there. SaveBoost and the mod hooked into the game at the same place and did not get along. That is fixed, also for other mods whose scripts hook in the same way (LeGo).
+- **Faster saving** (u310): With SaveBoost, the game hardly stops any more when saving: on the test PC 0.27 instead of 2.8 seconds in Archolos, 0.15 instead of 1.3 in Gothic II and 0.54 instead of 3.5 seconds in Legend of Ahssun.
+- **Faster loading** (u310): Together with SaveBoost, on the test PC Archolos loads in 1.9 instead of 6.0 seconds in a running game and in 3.1 instead of 9.3 seconds from the main menu. In Gothic II it is 0.6 instead of 1.7 and 1.0 instead of 1.8 seconds, in Legend of Ahssun 2.0 instead of 7.3 and 2.5 instead of 7.1 seconds. Part of this comes from the new version of the renderer (coop14), which the installer brings along. In Gothic I and Othello it only saves a little when loading from the main menu, about 0.1 seconds. The picture stays the same.
+- **Source code of SaveBoost** (u310): It is now in the folder `SaveBoost` of this repo, under the same license as the coop.
+
+**Fixes**
+
+- **New save slot in the mods** (u310): With SaveBoost, saving into a slot that had never been used failed in Legend of Ahssun with a message that the file could not be created. Now it works, in Archolos as well.
+
 ## 0.15.0 – Memory use cut by up to half, no crash when loading, SaveBoost, dialogues that lead to a fight (Gothic I u309, Gothic II u309, Othello u309, Legend of Ahssun u309, Archolos u309, Xeres' Rückkehr u309, New Balance u309)
 
 Unless noted otherwise, all changes apply to every game.

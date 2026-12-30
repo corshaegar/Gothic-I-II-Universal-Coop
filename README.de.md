@@ -14,17 +14,17 @@ abgeglichen. Ein Union-Plugin auf Grundlage von [GothicCoop / Gothic Together](h
 
 ## Versionen
 
-Projektversion **0.15.0** – je Spiel/Mod die Coop-Fassung (sie zählt nur hoch, wenn sich an diesem Spiel etwas ändert):
+Projektversion **0.16.0** – je Spiel/Mod die Coop-Fassung (sie zählt nur hoch, wenn sich an diesem Spiel etwas ändert):
 
 | Spiel / Mod | Coop-Fassung |
 |---|---|
-| Gothic I | u309 |
-| Gothic II | u309 |
-| Othello | u309 |
-| Legend of Ahssun | u309 |
-| The Chronicles of Myrtana: Archolos | u309 |
-| Xeres' Rückkehr | u309 |
-| New Balance | u309 |
+| Gothic I | u310 |
+| Gothic II | u310 |
+| Othello | u310 |
+| Legend of Ahssun | u310 |
+| The Chronicles of Myrtana: Archolos | u310 |
+| Xeres' Rückkehr | u310 |
+| New Balance | u310 |
 
 **Beide PCs brauchen dieselbe Coop-Fassung** – beim Verbinden wird sie verglichen. Sie steht im Hauptmenü unten
 („GothicCoop uNN“). Änderungen je Version: [`CHANGELOG.de.md`](CHANGELOG.de.md) (englisch: [`CHANGELOG.md`](CHANGELOG.md)).
@@ -107,8 +107,8 @@ Projektversion **0.15.0** – je Spiel/Mod die Coop-Fassung (sie zählt nur hoch
   ihn vom Partner zurück – solche Stände stehen in der Liste mit „(beim Partner)“ (u280).
 - **Gemeinsames neues Spiel:** Intro für beide, Start nebeneinander.
 - **Auto-Sicherung** gemeinsam, auf Wunsch alle 3 Minuten.
-- **SaveBoost** (u309, nur Gothic 2): schnelleres Speichern und Laden, ein Schalter unter Einstellungen › COOP. Er ist zuerst aus und gilt
-  ab dem nächsten Spielstart. New Balance hat SaveBoost schon eingebaut, in Archolos geht es noch nicht.
+- **SaveBoost** (nur Gothic 2, seit u310 ab Werk an): schnelleres Speichern und Laden, auch in Archolos. Abschalten unter Einstellungen ›
+  COOP, das gilt ab dem nächsten Spielstart. New Balance hat SaveBoost schon eingebaut.
 
 **Bedienung**
 - **COOP-Menü** im Hauptmenü: Figur, Aussehen (auch „wie ein NPC“) mit 3D-Vorschau, Verbinden über IP oder **Steam**
@@ -126,12 +126,12 @@ Projektversion **0.15.0** – je Spiel/Mod die Coop-Fassung (sie zählt nur hoch
 
 ## Teststand
 
-**Version 0.15.0 (u309):** Alle sieben Spiele und Mods aus der Tabelle sind in automatischen Testläufen geprüft, Host und
-Client auf einem PC. Die vollen Testläufe liefen am 30.12.2026 mit u308. Mit u309 liefen am selben Tag in allen sieben kürzere Läufe
+**Version 0.16.0 (u310):** Alle sieben Spiele und Mods aus der Tabelle sind in automatischen Testläufen geprüft, Host und
+Client auf einem PC. Die vollen Testläufe liefen am 30.12.2026 mit u308. Mit u310 liefen am selben Tag in allen sieben kürzere Läufe
 ohne Absturz: gemeinsam speichern und laden, danach Werte und das ganze Inventar beider Helden vergleichen, Kämpfe nach einem Gespräch.
-SaveBoost war dabei in Gothic 2, Xeres und Legend of Ahssun eingeschaltet. In Gothic 1 und Gothic 2 liefen Host und Client außerdem mit
-genau den DLLs dieser Ausgabe zusammen. Den Speicherbedarf haben wir auf einem PC mit Intel-Grafik gemessen, mit anderen Grafikkarten
-können die Zahlen abweichen.
+SaveBoost war dabei in allen Spielen mit Gothic 2 eingeschaltet. In Gothic 1 und Gothic 2 liefen Host und Client außerdem mit genau den
+DLLs dieser Ausgabe zusammen. Speicherbedarf und Ladezeiten haben wir auf einem PC mit Intel-Grafik gemessen, auf anderen PCs können die
+Zahlen abweichen.
 Von Hand auf zwei PCs ist diese Version noch nicht gespielt.
 
 | | Stand |
@@ -168,7 +168,7 @@ dabei.
 
 ### Mit dem Installer (empfohlen)
 
-1. Unter [Releases](../../releases) `Gothic-I-II-Universal-Coop.Setup.u309.exe` laden und starten.
+1. Unter [Releases](../../releases) `Gothic-I-II-Universal-Coop.Setup.u310.exe` laden und starten.
 2. Den **Spielordner** wählen (den Ordner, in dem `system` liegt; Steam- und GOG-Ordner werden gesucht). Ein Spiel wählt man
    nicht: Der Installer erkennt am Inhalt Gothic 1, Othello, Gothic 2 und die Mods im Ordner (z. B. Legend of Ahssun, Archolos, New Balance) und zeigt,
    welche unterstützt sind. Er installiert den Coop der Engine mit den Skripten aller Varianten – wechselt die Mod später
@@ -182,7 +182,7 @@ Ohne Fenster: `Setup.exe /still /ordner:"<Spielordner>" [/spiel:g1|g2|othello|lo
 
 ### Mit der ZIP
 
-1. `Gothic-I-II-Universal-Coop.0.15.0.zip` laden – eine ZIP für alle Spiele.
+1. `Gothic-I-II-Universal-Coop.0.16.0.zip` laden – eine ZIP für alle Spiele.
 2. Den Inhalt **eines** ihrer Ordner in den Spielordner kopieren (dort, wo `system` liegt), vorhandene Dateien ersetzen:
    `Gothic 1 + Othello` für Gothic 1 (auch mit Othello), `Gothic 2 + Mods` für Gothic 2 (auch mit Legend of Ahssun, Archolos und
    anderen Mods).
@@ -289,7 +289,7 @@ powershell -File Werkzeuge\bau.ps1 -Config "G1 MD Release"  -Copy Bau\Gothic1Coo
 
 Für ZIPs und Installer (`Werkzeuge\makezip_g1.py`, `makezip_g2.py`, daraus die Universal-ZIP mit `makezip_universal.py`;
 `installer_bau.py`, Test `installer_test.py`) zusätzlich in
-`Bau\eingaben\`: die Coop-Renderer (GD3D11 v17.9.7 mit den Patches aus `Renderer\`: Gothic 1 und Gothic 2 bis `coop13.patch`), `SaveBoost.dll` (Gothic 2, eigenes Programm, nicht in diesem Repo), `steam_api.dll` (Steamworks) und unter
+`Bau\eingaben\`: die Coop-Renderer (GD3D11 v17.9.7 mit den Patches aus `Renderer\`: Gothic 1 und Gothic 2 bis `coop14.patch`), `SaveBoost.dll` (Gothic 2, aus `SaveBoost\build.cmd`), `steam_api.dll` (Steamworks) und unter
 `Bau\eingaben\Union\` die Dateien von Union 1.0m (geprüft gegen ihre Prüfsummen, siehe `docs\UNION-DATEIEN.md`); für den Installer
 das Release-ZIP von GD3D11 v17.9.7. Die DLLs je Fassung liegen unter `Bau\uNN\`.
 
@@ -299,6 +299,7 @@ das Release-ZIP von GD3D11 v17.9.7. Die DLLs je Fassung liegen unter `Bau\uNN\`.
 | `Gothic I/`, `Gothic II/`, `Othello/` | Spielskripte (`Skripte/`), Steam-Kennung, Bilder, Anleitung je Spiel |
 | `Installer/` | Quelltext und Texte des Installers |
 | `Renderer/` | Coop-Patches für GD3D11 v17.9.7 |
+| `SaveBoost/` | Quelltext von SaveBoost (Gothic 2: schneller speichern und laden) |
 | `Werkzeuge/` | Bauen, Pakete, Installer-Test |
 | `Lizenzen/`, `docs/` | Lizenztexte und Herkunft, Dokumentation |
 

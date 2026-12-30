@@ -2,6 +2,9 @@
 /Bau/
 /Installer/obj/
 /Installer/dxvk/
+/SaveBoost/bin/
+/SaveBoost/obj/
+/SaveBoost/dist/
 /Kern/Bin/
 /Kern/PDB/
 /Kern/G1 MD Release/

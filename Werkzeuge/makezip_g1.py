@@ -8,7 +8,7 @@ Inhalt (Ordner wie im Spielordner, zum Entpacken in den Gothic-Ordner):
   system/GothicCoopConfig.json          Vorgaben - ohne sie beendet GT das Spiel beim Start (Plugin.cpp)
   system/GothicCoopMod.vorlage.json     Vorlage fuer ein Mod-Profil (ab u194, inaktiv - Mods\\CoopModProfile.h)
   system/steam_api.dll, steam_appid.txt Steam-Verbindung (assets\\steam: Steam API mit SteamAPI_InitFlat, App 65540)
-  system/GD3D11/Bin/g1_avx2.dll         Coop-Renderer (ab u42 coop8, ab u295 coop10, ab u299 coop11, ab u309 coop13; wirkt nur mit installiertem GD3D11)
+  system/GD3D11/Bin/g1_avx2.dll         Coop-Renderer (ab u42 coop8, ab u295 coop10, ab u299 coop11, ab u309 coop13, ab u310 coop14; wirkt nur mit installiertem GD3D11)
   system/GothicCoop/Skripte/g1|othello/ beide Skriptsaetze der Gothic-1-Engine (u195, P204: die Skript-Weiche der DLL legt beim
                                         Start den Satz des erkannten Spiels nach system\\Autorun - ein Paket fuer Gothic 1 und Othello)
   GothicCoop-LIESMICH.txt               kurze Anleitung (dazu die der anderen Variante: -Othello.txt bzw. -Gothic1.txt)
@@ -50,7 +50,8 @@ startet ein zweites, unsichtbares Gothic auf dem eigenen PC, laedt den neuesten 
 Zuschau-Fenster (Shift+F5, blauer Rahmen) zeigt den Mitspieler dort. Sein Ordner liegt im Gothic-Ordner
 ("Gothic\\Gothic_CoopWelt", legt GT selbst an; braucht ein NTFS-Laufwerk). Shift+F12 beendet ihn bzw. startet ihn wieder.
 Beide PCs brauchen den Renderer aus dieser ZIP (ab u295 coop10: ist in GD3D11 HDR an, hat auch das Zuschau-Fenster HDR;
-ab u299 coop11: das Zuschau-Fenster zeigt die Welt des Mitspielers auch mit DXVK; ab u309 coop13: kein Absturz beim Laden, weniger Speicher).
+ab u299 coop11: das Zuschau-Fenster zeigt die Welt des Mitspielers auch mit DXVK; ab u309 coop13: kein Absturz beim Laden, weniger Speicher;
+ab u310 coop14: schnelleres Laden).
 Ab u62 (Projekt Gothic-I-II-Universal-Coop 0.2.0, Quelltext: https://github.com/corshaegar/Gothic-I-II-Universal-Coop):
 Union 1.0m liegt als Dateien bei.
 Ab u85: Gilden gelten je Held - Gilden-Dialoge teilen nur Helden derselben Gilde. Ab u96: Missions-Gegenstaende sind gemeinsam:

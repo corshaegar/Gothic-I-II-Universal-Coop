@@ -1,4 +1,4 @@
-Coop-Renderer system\GD3D11\Bin\g1_avx2.dll bzw. g2a_avx2.dll („coop13“) – geänderte Fassung von GD3D11
+Coop-Renderer system\GD3D11\Bin\g1_avx2.dll bzw. g2a_avx2.dll („coop14“) – geänderte Fassung von GD3D11
 =====================================================================================================
 
 Original
@@ -6,7 +6,7 @@ Original
   Tag v17.9.7, Commit c83a4245d6d5bc249af0c6a4a91d44b127e12c82 (11.02.2026)
   Lizenz: GNU General Public License, Version 3 (GPL-3.0) – Text in GD3D11-GPL-3.0.txt (und system\COPYING)
 
-Geänderte Fassung „v17.9.7-coop13“ (19.10.–30.12.2026, für GothicCoop; Gothic 1 und Gothic 2)
+Geänderte Fassung „v17.9.7-coop14“ (19.10.–30.12.2026, für GothicCoop; Gothic 1 und Gothic 2)
   coop6: Zuschau-Fenster (zweites Bild aus der Sicht des Mitspielers, Export GDX_CoopSecondView), Figur-Vorschau im
          COOP-Menü (GDX_CoopPreviewDraw, GDX_CoopPreviewRelease, GDX_CoopPreviewVersion), Schatten im Zweitbild, Absturz bei
          fehlendem Material, Übersetzungsfehler in CalculateCascadeMatrices umgangen
@@ -19,15 +19,16 @@ Geänderte Fassung „v17.9.7-coop13“ (19.10.–30.12.2026, für GothicCoop; G
   coop12: kein Absturz mehr, wenn beim Laden oder Weltwechsel ein Modell nur noch vom Renderer gehalten wird
   coop13: viel weniger Speicher (Puffer erst beim ersten Zeichnen, Weltgitter ohne überflüssigen Platz, 1 MB Stapel je Faden),
           kein Speicherverlust mehr bei jedem Laden
+  coop14: Welten und Spielstände laden schneller (Weltgitter auf mehreren Prozessorkernen, weniger Suchen auf der Festplatte)
   Die Änderungen stehen unter derselben Lizenz (GPL-3.0). Es gibt keinerlei Gewährleistung (GPL-3.0, Abschnitte 15 und 16).
   Der Coop-Renderer passt nur zu den Shadern von v17.9.7 – darum bringt der Installer GD3D11 auf diese Fassung.
 
 Quelltext
   Vollständiger Stand der Änderungen gegen v17.9.7: GD3D11-coop6.patch, GD3D11-coop7.patch, GD3D11-coop8.patch, GD3D11-coop9.patch,
-  GD3D11-coop10.patch, GD3D11-coop11.patch, GD3D11-coop12.patch, GD3D11-coop13.patch (liegen bei,
+  GD3D11-coop10.patch, GD3D11-coop11.patch, GD3D11-coop12.patch, GD3D11-coop13.patch, GD3D11-coop14.patch (liegen bei,
   in dieser Reihenfolge anwenden).
   Bau: git clone --depth 1 --branch v17.9.7 https://github.com/Kirides/GD3D11.git
        git apply --ignore-whitespace GD3D11-coop6.patch GD3D11-coop7.patch GD3D11-coop8.patch GD3D11-coop9.patch
-         GD3D11-coop10.patch GD3D11-coop11.patch GD3D11-coop12.patch GD3D11-coop13.patch
+         GD3D11-coop10.patch GD3D11-coop11.patch GD3D11-coop12.patch GD3D11-coop13.patch GD3D11-coop14.patch
        msbuild D3D11Engine\D3D11Engine.vcxproj /t:Rebuild /p:Configuration=Release_AVX2 /p:Platform=Win32
          /p:PlatformToolset=v142   (Visual Studio 2019 Build Tools; für Gothic 1 Release_G1_AVX2)

@@ -1,0 +1,228 @@
+SaveBoost - schnelleres Speichern (und Laden) für Gothic II: Die Nacht des Raben
+================================================================================
+
+Was es macht
+------------
+Beim Speichern bleibt Gothic stehen, bis der Spielstand geschrieben ist (bei großen Welten und
+großen Mods wie New Balance ein bis zwei Sekunden). SaveBoost verkürzt diesen Moment deutlich:
+
+  - Die Engine schreibt den Spielstand in den Arbeitsspeicher statt mit über einer Million
+    kleiner Dateizugriffe; ein Hintergrund-Thread schreibt die fertigen Dateien auf die Platte.
+  - Items und NPCs werden beim Schreiben nicht mehr aus der Welt genommen und wieder eingesetzt
+    (die Engine macht das nur, damit ihr 3D-Modell nicht im Spielstand landet).
+  - Die Skript-Variablen (SAVEDAT.SAV) werden ohne die langsame Namenssuche der Engine
+    geschrieben. Bei Mods mit vielen Variablen (New Balance: rund 70 000) spart das viel Zeit;
+    die Datei bleibt Byte für Byte dieselbe.
+  - Der Ladebalken beim Speichern wird nur noch etwa alle 0,1 Sekunden gezeichnet statt bei
+    jedem Prozent (jedes Zeichnen wartet auf den Bildschirm).
+  - Ein Spielstand ersetzt den alten erst, wenn er vollständig geschrieben ist. Stürzt das Spiel
+    beim Speichern ab, bleibt der vorherige Spielstand erhalten.
+
+Beschleunigt wird jeder Weg zu speichern: das Menü, das Schnellspeichern des Spiels, die
+Speicherfunktionen anderer Mods (zum Beispiel das Schnellspeichern von New Balance) und
+"save game" in der Konsole.
+
+Auch ein Levelwechsel speichert: Das Spiel schreibt die Welt, die man verlässt, in den Ordner
+Saves\current. Auch das geht jetzt über den Arbeitsspeicher; SaveBoost schreibt die fertige Datei
+in einem Stück an ihren Platz, bevor das Spiel weitermacht (New Balance: etwa 0,07-0,13 s statt
+0,6-1,3 s je Wechsel; Gothic II: 0,03-0,07 s statt 0,24-0,62 s). Die Datei ist dieselbe, die das
+Spiel selbst schreiben würde.
+
+Gemessen (so lange steht das Spiel):     ohne SaveBoost   mit SaveBoost
+  Gothic II, Spielstand mit 6 MB         ca. 0,8-1,3 s    ca. 0,09 s
+  New Balance, Spielstand mit 18 MB      ca. 1,9-2,1 s    ca. 0,15-0,24 s
+  Archolos, Spielstand mit 18 MB         ca. 2,8 s        ca. 0,3 s
+  Legend of Ahssun, 19 MB                ca. 3,5 s        ca. 0,3-0,7 s
+
+Laden: Auch das Laden ist schneller. Geladen wird genau dasselbe wie ohne SaveBoost, nur auf
+kürzerem Weg:
+
+  - Jede Datei, die das Spiel beim Laden liest (Spielstand, Welt, Modelle, Meshes, Animationen,
+    Texturen), wird einmal am Stück in den Speicher gelesen. Die Engine holt sie sonst in
+    Millionen kleiner Zugriffe, jeden über das VDF-Archivsystem und dessen Sperre. Skript-Variablen
+    findet SaveBoost über einen Index.
+  - Wegpunkte (für die Tagesabläufe der NPCs) und die Animationen der menschlichen NPCs werden
+    nicht mehr für jeden NPC neu durch lange Listen gesucht (in New Balance die Kampfanimationen).
+  - Objekte kommen über einen Index in die Objektlisten der Welt und auch wieder heraus, beim
+    Laden und in den ersten Bildern danach. Die Engine läuft sonst für jedes Objekt mehrmals durch
+    die ganze Liste, auch für jedes Item, das beim Laden in ein Inventar kommt.
+  - NPCs der alten Welt, die weit weg waren (die Engine hat sie dann "geschrumpft"), werden vor
+    dem Löschen nicht erst wieder vollständig aufgebaut.
+  - Leere Licht-Zwischenspeicher werden nicht mehr für jedes Objekt durchlaufen. Modelle, die
+    die neue Welt wieder braucht, bleiben geladen statt gelöscht und neu geladen zu werden.
+    Ebenso die Körper- und Rüstungs-Meshes der NPCs: Die Engine entfernt sie beim Einlesen jedes
+    NPCs und lädt sie sofort neu; SaveBoost hält sie während der Ladung fest.
+  - New Balance bringt seine Welt als Textdatei mit (110 MB). Beim Laden überspringt die Engine
+    den größten Teil davon Zeile für Zeile, Byte für Byte; SaveBoost überspringt ihn in großen
+    Blöcken (etwa 1,1 Sekunden schneller beim Laden aus dem Hauptmenü).
+  - Union-Plugins (zParserExtender) sortieren nach jedem Laden lange Namenslisten. Unions
+    Namensvergleich ruft dabei für jedes Zeichen eine langsame Funktion der C-Laufzeit auf;
+    während des Ladens nimmt SaveBoost dafür eine Tabelle mit denselben Ergebnissen.
+    zParserExtender baut außerdem nach jedem Laden eine Namensliste auf, indem es jeden Namen
+    einzeln einsortiert (in New Balance gut 10 000). SaveBoost baut dieselbe Liste in einem Zug
+    und sucht darin über einen Index.
+  - Der Ladebalken wird nur noch etwa alle 0,05 Sekunden gezeichnet.
+  - New Balance: Nach dem Laden bekommt jede Truhe eine neue Schlosskombination. Das dauerte
+    0,3 bis 0,6 Sekunden (der kurze Ruckler etwa eine Sekunde nach dem Laden). Jetzt geht es
+    sofort, mit denselben Kombinationen wie vorher.
+  - Die Dialoge der Skripte werden in einem Zug sortiert statt einzeln einsortiert (dieselbe
+    Reihenfolge wie im Spiel).
+  - Werden Items und NPCs der alten Welt gelöscht, setzt SaveBoost die Skript-Verweise darauf
+    ohne die langsamen Einzelaufrufe der Engine zurück.
+  - Animationen werden beim Laden über einen Index nach Namen gesucht (in New Balance eine halbe
+    Million Suchen je Ladung), mit denselben Ergebnissen wie die Suche der Engine.
+  - Beim Einsetzen jedes Objekts prüft die Engine mit Strahlen, worauf es steht und ob es im
+    Wasser ist. Lädt man in derselben Welt erneut, kommen diese Antworten aus einem
+    Zwischenspeicher, sofern sich die feste Welt nicht geändert hat. Das prüft SaveBoost bei
+    jeder Ladung über einen Fingerabdruck der Welt (etwa 0,01 s, auf mehrere Prozessorkerne
+    verteilt). Der Zwischenspeicher braucht in New Balance etwa 13 MB Arbeitsspeicher. Zusätzlich
+    legt SaveBoost die Antworten in System\SaveBoost_cache\ ab (in New Balance etwa 10 MB je Welt,
+    höchstens 4 Welten), damit auch die erste Ladung nach dem Spielstart sie nutzt. Der Ordner
+    darf gelöscht werden. Nach dem Update vom 18.12.2026 baut SaveBoost diese Dateien einmal neu
+    auf; die erste Ladung aus dem Hauptmenü je Welt dauert dann einmal etwas länger.
+  - Grafik-Renderer GD3D11 (g2a_avx2.dll): Beim Laden gibt er die Schatten aller Punktlichter der
+    alten Welt frei (in New Balance rund 2 700, etwa 0,25 Sekunden je Ladung). Das erledigt jetzt
+    ein zweiter Thread, während das Spiel weiterlädt; am Ende der Ladung ist alles freigegeben,
+    genau wie ohne SaveBoost.
+  - Ebenfalls GD3D11: Beim Laden aus dem Hauptmenü fragt er für jede Textur das Dateisystem nach
+    einer Materialdatei (System\GD3D11\textures\infos\*.mi). Es gibt nur 745 davon; die meisten
+    Anfragen gehen ins Leere. SaveBoost liest den Ordner einmal je Ladung ein und beantwortet die
+    Frage nach einer Datei, die es nicht gibt, selbst; alle anderen gehen wie bisher an Windows.
+  - Ebenfalls GD3D11: Für jedes Modell, das nach dem Laden gelöscht wird, läuft er durch seine
+    ganze Liste der festen Objekte (in New Balance rund 33 000 Einträge, 188-mal je Ladung).
+    SaveBoost hält dafür eine Kopie der Liste bereit, die vor jeder Benutzung gegen die echte
+    Liste geprüft wird; dieselben Einträge in derselben Reihenfolge, nur schneller gelesen.
+  - Ebenfalls GD3D11: Für jede Welt baut er eine eigene Fassung der festen Welt. Dabei fasst er
+    gleiche Eckpunkte zusammen (in New Balance 3,7 Millionen je Ladung von Khorinis) und fragt für
+    jedes Polygon, ob seine Textur ein Wasserfall ist. SaveBoost fasst mit demselben Suchbaum und
+    denselben Vergleichen zusammen, aber mit dem ganzen Baum in einem Speicherblock und für alle
+    Teile der Welt gleichzeitig auf mehreren Prozessorkernen; die Wasserfall-Antwort merkt es
+    sich je Textur. Die kleine
+    Liste, die GD3D11 für jedes Polygon anlegt und wieder freigibt, bekommt einen festen
+    Speicherblock. Das Ergebnis ist Byte für Byte dasselbe.
+  - Die Wegpunkte einer Welt sortiert die Engine einzeln in eine lange Liste ein. SaveBoost findet
+    die richtige Stelle mit einer Suche und fügt dort mit der Funktion des Spiels ein (Archolos hat
+    über 7 000 Wegpunkte, das spart etwa 1 Sekunde je Ladung). In Archolos nutzt SaveBoost diese
+    Liste auch für die Wegpunkt-Suche der Mod (KmLib.dll).
+  - Beim Löschen der alten NPCs meldet die Engine ihre Strahl-Zwischenspeicher einzeln aus einer
+    langen Liste ab. SaveBoost kennt den Platz jedes Eintrags und braucht die Suche nicht.
+
+Jede dieser Abkürzungen prüft beim Start, ob der Code des Spiels genau der erwartete ist. Hat ein
+anderes Plugin die Stelle schon verändert, bleibt sie unangetastet (das steht in SaveBoost.log).
+In New Balance ist das bei drei Stellen so (Union_ABi.dll), deshalb ist der Gewinn dort kleiner.
+Bei zwei weiteren Stellen hängt sich SaveBoost vor den Haken von Union_ABi.dll bzw. hinter den des
+Grafik-Renderers GD3D11, ohne deren Code zu verändern. In GD3D11 selbst ersetzt SaveBoost sechs
+Stellen (Schatten, Materialdateien, Liste der festen Objekte, Zusammenfassen der Eckpunkte,
+Wasserfall-Frage, Polygon-Listen), aber nur in genau der bekannten Fassung von g2a_avx2.dll;
+jede andere Fassung bleibt unangetastet. Der Renderer des Universal Coop (ab coop14) macht das
+Gleiche schon selbst.
+Mods, deren Skripte sich mit LeGo ins Spiel einhängen (zum Beispiel Archolos), vertragen sich mit
+SaveBoost ab Version 0.2; mit 0.1 stürzten sie nach dem Laden ab.
+
+Gemessen (so lange ist der Ladebildschirm zu sehen):   ohne            mit SaveBoost
+  Gothic II, Laden im laufenden Spiel                  ca. 1,7-1,8 s   ca. 0,6 s
+  Gothic II, Laden aus dem Hauptmenü                   ca. 2,0-2,7 s   ca. 1,2-1,3 s
+  New Balance, Laden im laufenden Spiel                ca. 3,0-3,7 s   ca. 1,5 s
+  New Balance, Laden aus dem Hauptmenü                 ca. 4,8 s       ca. 2,3 s
+  Archolos, Laden im laufenden Spiel                   ca. 6,0 s       ca. 1,9 s
+  Archolos, Laden aus dem Hauptmenü                    ca. 9,3 s       ca. 3,1 s
+  Gothic II, Levelwechsel Khorinis <-> Minental        ca. 1,8-2,8 s   ca. 0,6-1,1 s
+  New Balance, Levelwechsel Khorinis <-> Minental      ca. 4,1-5,7 s   ca. 2,0-2,3 s
+Die Zeiten enthalten das erste Bild nach dem Laden. Beim Laden aus dem Hauptmenü von New Balance
+bleibt ein großer Rest beim ersten Bild danach (der Grafik-Renderer GD3D11 lädt dann die
+Texturen nach, etwa 0,8 Sekunden). Nach einer längeren Pause
+dauert das erste Laden mit und ohne SaveBoost länger (die Dateien sind dann nicht mehr im
+Speicher von Windows).
+
+Die Spielstände sind ganz normale Gothic-Spielstände (auch ohne SaveBoost ladbar).
+Voraussetzung: Gothic II - Die Nacht des Raben, Version 2.6 (Gothic2.exe "2.6 fix").
+Mit anderen Spielversionen (auch Gothic 1) bleibt SaveBoost einfach inaktiv.
+
+
+Installation mit Union (empfohlen, wenn Union installiert ist)
+--------------------------------------------------------------
+Den Inhalt von "SaveBoost-Union" in den Gothic-Ordner kopieren:
+
+  Data\Plugins\SaveBoost.vdf
+  System\SaveBoost.ini        (Einstellungen, optional)
+
+Union lädt das Plugin dann bei jedem Start automatisch (wie andere Union-Plugins), und im
+Spielmenü erscheint unter Einstellungen -> Union der Eintrag "SaveBoost".
+
+
+Installation ohne Union
+-----------------------
+Den Inhalt von "SaveBoost-ohne-Union" in den Gothic-Ordner kopieren:
+
+  System\SaveBoostLauncher.exe
+  System\SaveBoost.dll
+  System\SaveBoost.ini
+
+Das Spiel dann über System\SaveBoostLauncher.exe starten (statt Gothic2.exe/GothicStarter).
+Parameter wie "-game:..." werden an das Spiel weitergereicht.
+
+Nicht beides gleichzeitig nötig - wird SaveBoost doppelt geladen, arbeitet nur eine Kopie.
+
+
+Benutzung
+---------
+Speichern wie gewohnt - SaveBoost beschleunigt es von selbst.
+Dazu hat SaveBoost eigene Tasten (frei wählbar und ganz abschaltbar):
+
+  F5             Schnellspeichern
+  F9             Schnellspeicherstand laden
+
+Mods mit eigenem Speichersystem (zum Beispiel New Balance): SaveBoosts Tasten speichern immer,
+auch dort, wo die Mod das Speichern gerade nicht erlauben würde. Wer das nicht möchte, schaltet
+im Menü "Tasten" aus und benutzt die Speicherfunktionen der Mod - die werden trotzdem beschleunigt.
+
+Nach dem Speichern steht oben links kurz "Spiel gespeichert" (blendet sich wieder aus).
+Ein Protokoll steht in SaveBoost.log (im System-Ordner).
+
+
+Speicherart
+-----------
+SaveBoost speichert immer "Effizient": Die Engine schreibt in den Arbeitsspeicher, ein
+Hintergrund-Thread schreibt die Dateien auf die Platte. Das benutzt nur den Weg der Engine selbst.
+Frühere Versionen boten dazu "Vanilla" und "Live-Abbild" (das Spiel wurde beim Speichern geklont)
+zur Auswahl und eine Taste zum Wechseln. Beides gibt es nicht mehr; ältere Einträge dafür
+(SaveBoost.ini: Mode, ModeSwitch; Gothic.ini: saveMode, keyMode) werden nicht mehr gelesen.
+
+
+Einstellungen im Spiel (mit Union)
+----------------------------------
+Einstellungen -> Union -> SaveBoost:
+
+  Ladebalken    aus | an  - das Speicherbild wie im Originalspiel
+  Meldung       aus | an (Standard) | mit Zeiten  - "Spiel gespeichert" oben links
+  Tasten        aus | an (Standard)  - SaveBoosts eigene Tasten
+  Speichern     Taste zum Schnellspeichern
+  Laden         Taste zum Laden des Schnellspeicherstands
+
+Zur Auswahl stehen F1 bis F12, auch mit Umschalt+ oder Strg+, dazu "aus" und "wie SaveBoost.ini"
+(dort gehen auch Buchstaben, Ziffern und Alt+, siehe unten).
+Die Werte gelten, sobald das Menü geschlossen ist. Gothic merkt sie sich wie alle Menü-
+Einstellungen in der Gothic.ini, Abschnitt [SAVEBOOST] (saveBar, saveMessage, keys, keySave,
+keyLoad). Beim ersten Start übernimmt SaveBoost dafür die Werte aus System\SaveBoost.ini.
+
+
+Einstellungen (System\SaveBoost.ini)
+------------------------------------
+[SaveBoost]  Message=1      Meldung oben links: 0 = aus, 1 = "Spiel gespeichert", 2 = mit Zeiten
+             SaveBar=0      1 = Speicherbild mit Ladebalken zeigen
+[Keys]       Enable=1       0 = SaveBoost reagiert auf keine Taste
+             QuickSave=F5   QuickLoad=F9   (aus = keine Taste)
+[Option2]    FastVisuals=1  Items/NPCs beim Schreiben nicht aus der Welt nehmen (0 = Weg der Engine)
+[Test]       Enable=0       nur für Tests: Vergleichstest mit F10 (überschreibt die Slots unter
+                            Slots=18,19,20!), Profile=1 misst, wo die Zeit vergeht
+
+Die Datei selbst erklärt jeden Eintrag. Mit Union gelten Meldung, Ladebalken und Tasten nur
+beim ersten Start, danach das Menü im Spiel. Ohne Union gilt nur diese Datei; die Gothic.ini
+bleibt dann unverändert.
+
+
+Deinstallation
+--------------
+Die kopierten Dateien wieder löschen. Spielstände bleiben unverändert nutzbar.
+Mit Union bleibt in der Gothic.ini der Abschnitt [SAVEBOOST] stehen; er stört nicht und kann
+gelöscht werden.

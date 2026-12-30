@@ -1,6 +1,6 @@
 """pfade.py - wo die Paket-Skripte (makezip_g1/g2, installer_bau, installer_test) ihre Dateien finden.
 
-Alles relativ zum Wurzelordner des Repos. Was nicht im Repo liegt (gebaute Renderer, SaveBoost.dll, steam_api.dll, Union 1.0m), gehoert nach
+Alles relativ zum Wurzelordner des Repos. Was nicht im Repo liegt (gebaute Renderer, SaveBoost.dll aus SaveBoost\\build.cmd, steam_api.dll, Union 1.0m), gehoert nach
 Bau\\eingaben\\ (siehe README.de.md, Abschnitt "Bauen").
 """
 import os
@@ -9,9 +9,9 @@ SKRIPTE = {'g1': os.path.join('Gothic I', 'Skripte'), 'g2': os.path.join('Gothic
 EINGABEN = os.path.join('Bau', 'eingaben')
 STEAM_API = os.path.join(EINGABEN, 'steam_api.dll')
 STEAM_APPID = {'g1': os.path.join('Gothic I', 'steam_appid.txt'), 'g2': os.path.join('Gothic II', 'steam_appid.txt')}
-RENDERER = {'g1': os.path.join(EINGABEN, 'g1_avx2-v17.9.7-coop13.dll'), 'g2': os.path.join(EINGABEN, 'g2a_avx2-v17.9.7-coop13.dll'),
+RENDERER = {'g1': os.path.join(EINGABEN, 'g1_avx2-v17.9.7-coop14.dll'), 'g2': os.path.join(EINGABEN, 'g2a_avx2-v17.9.7-coop14.dll'),
             'g2_original': os.path.join(EINGABEN, 'g2a_avx2-v17.9.7-original.dll')}
-RENDERER_PATCHES = [os.path.join('Renderer', 'coop%d.patch' % n) for n in (6, 7, 8, 9, 10, 11, 12, 13)]
+RENDERER_PATCHES = [os.path.join('Renderer', 'coop%d.patch' % n) for n in (6, 7, 8, 9, 10, 11, 12, 13, 14)]
 SAVEBOOST = [('system/GothicCoop/SaveBoost.dll', os.path.join(EINGABEN, 'SaveBoost.dll')), ('system/GothicCoop/SaveBoost.ini', os.path.join('Gothic II', 'SaveBoost.ini'))]
 LIZENZEN = 'Lizenzen'
 QUELLE = 'Kern'   # Quelltext der DLL (installer_bau.py liest Mods\CoopModList.h - Liste "Unterstuetzt" im Installer)

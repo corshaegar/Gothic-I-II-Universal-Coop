@@ -1,0 +1,395 @@
+From: GothicCoop <corshaegar@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:10:00 +0100
+Subject: [PATCH] coop14: worlds and savegames load faster
+
+- The meshes of the world are indexed on several threads, with one search per vertex instead of two and the triangles sorted at once. Same
+  vertices, same indices.
+- The folder with the material files is read once per world. Before, every texture without such a file was looked for in the file system.
+- Section, mesh and the waterfall question are only looked up again when a polygon has another texture or section than the one before it.
+- zCWorld::DisposeVobs calls itself for every vob. The nested calls walked all sections of the world again although nothing was left to reset.
+- A deleted mesh that never was the visual of a vob no longer makes the renderer walk all vobs.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ D3D11Engine/GothicAPI.cpp      |  53 +++++++++++++++
+ D3D11Engine/GothicAPI.h        |   6 ++
+ D3D11Engine/WorldConverter.cpp | 143 ++++++++++++++++++++++++++++++++---------
+ D3D11Engine/zCWorld.h          |   6 +-
+ 4 files changed, 175 insertions(+), 33 deletions(-)
+
+diff --git a/D3D11Engine/GothicAPI.cpp b/D3D11Engine/GothicAPI.cpp
+index 1127ca0..fd83f3b 100644
+--- a/D3D11Engine/GothicAPI.cpp
++++ b/D3D11Engine/GothicAPI.cpp
+@@ -61,8 +61,48 @@ const DWORD SCENE_WETNESS_DURATION_MS = 30 * 1000;
+ // Draw ghost from back to front of our camera
+ auto CompareGhostDistance = []( TransparencyVobInfo& a, TransparencyVobInfo& b ) -> bool { return a.distance < b.distance; };
+ 
++/** GothicCoop coop14: the material files that exist, in lower case. Most textures have none, but every one of them was looked for in the file system -
++    up to 0.7 s of loading a world. The folder is read once for every world (ResetMaterialInfo) */
++static std::unordered_set<std::string> s_materialFiles;
++static bool s_materialFilesRead = false;
++
++/** Returns false if there certainly is no material file for this texture */
++static bool MayHaveMaterialFile( const std::string& name ) {
++    std::string lower = name;
++    for ( char& c : lower ) {
++        if ( c >= 'A' && c <= 'Z' ) {
++            c += 'a' - 'A';
++        } else if ( !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') ) {
++            return true; // The file system may see this name differently
++        }
++    }
++
++    if ( !s_materialFilesRead ) {
++        s_materialFilesRead = true;
++        s_materialFiles.clear();
++
++        WIN32_FIND_DATAA data;
++        HANDLE find = FindFirstFileA( "system\\GD3D11\\textures\\infos\\*.mi", &data );
++        if ( find != INVALID_HANDLE_VALUE ) {
++            do {
++                std::string file = data.cFileName;
++                for ( char& c : file ) {
++                    if ( c >= 'A' && c <= 'Z' ) {
++                        c += 'a' - 'A';
++                    }
++                }
++                s_materialFiles.insert( file );
++            } while ( FindNextFileA( find, &data ) );
++            FindClose( find );
++        }
++    }
++
++    return s_materialFiles.find( lower + ".mi" ) != s_materialFiles.end();
++}
++
+ /** Writes this info to a file */
+ void MaterialInfo::WriteToFile( const std::string& name ) {
++    s_materialFilesRead = false; // GothicCoop coop14: maybe a new one
+     FILE* f = fopen( ("system\\GD3D11\\textures\\infos\\" + name + ".mi").c_str(), "wb" );
+ 
+     if ( !f ) {
+@@ -82,6 +122,9 @@ void MaterialInfo::WriteToFile( const std::string& name ) {
+ 
+ /** Loads this info from a file */
+ void MaterialInfo::LoadFromFile( const std::string& name ) {
++    if ( !MayHaveMaterialFile( name ) ) // GothicCoop coop14
++        return;
++
+     FILE* f = fopen( ("system\\GD3D11\\textures\\infos\\" + name + ".mi").c_str(), "rb" );
+ 
+     if ( !f )
+@@ -1680,6 +1723,13 @@ void GothicAPI::OnVisualDeleted( zCVisual* visual ) {
+ 
+         // Delete according to the type
+         if ( ext == ".3DS" ) {
++            // GothicCoop coop14: a vob gets its visual from StaticMeshVisuals. Most meshes that go away while loading never were in there (armor, body parts,
++            // items in inventories), then there is nothing to clear - unless the last time left vobs without a visual
++            if ( !VobsWithoutVisual && StaticMeshVisuals.find( static_cast<zCProgMeshProto*>(visual) ) == StaticMeshVisuals.end() ) {
++                break;
++            }
++            VobsWithoutVisual = false;
++
+             // Clear the visual from all vobs (TODO: This may be slow!)
+             for ( auto it = VobMap.begin(); it != VobMap.end();) {
+                 if ( !it->second->VisualInfo ) { // This happens sometimes, so get rid of it
+@@ -1690,6 +1740,7 @@ void GothicAPI::OnVisualDeleted( zCVisual* visual ) {
+ 
+                 if ( it->second->VisualInfo->Visual == static_cast<zCProgMeshProto*>(visual) ) {
+                     it->second->VisualInfo = nullptr;
++                    VobsWithoutVisual = true;
+                 }
+                 ++it;
+             }
+@@ -1712,6 +1763,7 @@ void GothicAPI::OnVisualDeleted( zCVisual* visual ) {
+ 
+                     if ( it->second->VisualInfo->Visual == pm ) {
+                         it->second->VisualInfo = nullptr;
++                        VobsWithoutVisual = true; // GothicCoop coop14
+                     }
+                     ++it;
+                 }
+@@ -4677,6 +4729,7 @@ void GothicAPI::DrawSkyGothicOriginal() {
+ /** Reset's the material info that were previously gathered */
+ void GothicAPI::ResetMaterialInfo() {
+     MaterialInfos.clear();
++    s_materialFilesRead = false; // GothicCoop coop14
+ }
+ 
+ /** Returns the material info associated with the given material */
+diff --git a/D3D11Engine/GothicAPI.h b/D3D11Engine/GothicAPI.h
+index da2242b..1ca91e7 100644
+--- a/D3D11Engine/GothicAPI.h
++++ b/D3D11Engine/GothicAPI.h
+@@ -526,6 +526,9 @@ public:
+     /** Resets only the vobs */
+     void ResetVobs();
+ 
++    /** GothicCoop coop14: returns true if vobs were added since the last ResetVobs */
++    bool HasRegisteredVobs() const { return !RegisteredVobs.empty(); }
++
+     /** Get material by texture name */
+     zCMaterial* GetMaterialByTextureName( const std::string& name );
+     void GetMaterialListByTextureName( const std::string& name, std::list<zCMaterial*>& list );
+@@ -779,6 +782,9 @@ private:
+     /** Map for static mesh visuals */
+     std::unordered_map<zCProgMeshProto*, MeshVisualInfo*> StaticMeshVisuals;
+ 
++    /** GothicCoop coop14: OnVisualDeleted left vobs without a visual in VobMap, the next one removes them */
++    bool VobsWithoutVisual = false;
++
+     /** Collection of poly strip infos (includes mesh and material data) */
+     std::map<zCTexture*, PolyStripInfo> PolyStripInfos;
+ 
+diff --git a/D3D11Engine/WorldConverter.cpp b/D3D11Engine/WorldConverter.cpp
+index c2ace09..2e71de7 100644
+--- a/D3D11Engine/WorldConverter.cpp
++++ b/D3D11Engine/WorldConverter.cpp
+@@ -22,6 +22,40 @@
+ #include "D3D11Texture.h"
+ #include "D3D7\MyDirectDrawSurface7.h"
+ #include "zCQuadMark.h"
++#include <algorithm>
++#include <atomic>
++#include <system_error>
++#include <thread>
++
++/** GothicCoop coop14: calls job(0) to job(count - 1) on several threads. The calling thread works as well and returns when all are done */
++template<typename F>
++static void RunParallel( size_t count, const F& job ) {
++    std::atomic<size_t> next( 0 );
++    const auto work = [&next, &job, count] {
++        for ( size_t i = next++; i < count; i = next++ ) {
++            job( i );
++        }
++    };
++
++    const unsigned int floatMode = _mm_getcsr(); // The other threads calculate the same way as this one
++    const size_t numThreads = std::min<size_t>( std::min<size_t>( std::thread::hardware_concurrency(), 8 ), count );
++    std::vector<std::thread> threads;
++    for ( size_t t = 1; t < numThreads; t++ ) {
++        try {
++            threads.emplace_back( [&work, floatMode] {
++                _mm_setcsr( floatMode );
++                work();
++            } );
++        } catch ( const std::system_error& ) {
++            break; // No more threads, the ones we have do it
++        }
++    }
++    work();
++
++    for ( std::thread& thread : threads ) {
++        thread.join();
++    }
++}
+ 
+ WorldConverter::WorldConverter() {}
+ 
+@@ -365,6 +399,14 @@ bool AdditionalCheckWaterFall(zCTexture* texture)
+ 
+ /** Converts the worldmesh into a more usable format */
+ HRESULT WorldConverter::ConvertWorldMesh( zCPolygon** polys, unsigned int numPolygons, std::map<int, std::map<int, WorldMeshSectionInfo>>* outSections, WorldInfo* info, MeshInfo** outWrappedMesh, bool indoorLocation ) {
++    // GothicCoop coop14: polygons next to each other mostly have the same section and texture, so remember the last ones. Whether a texture is a
++    // waterfall only depends on its name. The list of a polygon's vertices keeps its memory
++    WorldMeshSectionInfo* lastSection = nullptr;
++    std::map<MeshKey, WorldMeshInfo*, cmpMeshKey>::iterator lastMesh;
++    bool lastMeshValid = false;
++    std::unordered_map<zCTexture*, bool> waterFalls;
++    std::vector<ExVertexStruct> polyVertices;
++
+     // Go through every polygon and put it into its section
+     for ( unsigned int i = 0; i < numPolygons; i++ ) {
+         zCPolygon* poly = polys[i];
+@@ -400,7 +442,11 @@ HRESULT WorldConverter::ConvertWorldMesh( zCPolygon** polys, unsigned int numPol
+         XMStoreFloat3( &avgPos, (XMLoadFloat3( poly->getVertices()[0]->Position.toXMFLOAT3() ) + XMLoadFloat3( poly->getVertices()[1]->Position.toXMFLOAT3() ) + XMLoadFloat3( poly->getVertices()[2]->Position.toXMFLOAT3() )) / 3.0f );
+  
+         INT2 section = GetSectionOfPos( avgPos );
+-        WorldMeshSectionInfo& sectionInfo = (*outSections)[section.x][section.y];
++        if ( !lastSection || lastSection->WorldCoordinates.x != section.x || lastSection->WorldCoordinates.y != section.y ) {
++            lastSection = &(*outSections)[section.x][section.y];
++            lastMeshValid = false;
++        }
++        WorldMeshSectionInfo& sectionInfo = *lastSection;
+         sectionInfo.WorldCoordinates = section;
+ 
+         XMFLOAT3& bbmin = sectionInfo.BoundingBox.Min;
+@@ -419,23 +465,32 @@ HRESULT WorldConverter::ConvertWorldMesh( zCPolygon** polys, unsigned int numPol
+         key.Texture = _tex ? _tex : mat->GetTextureSingle();
+         key.Material = mat;
+ 
+-        auto it = sectionInfo.WorldMeshes.find( key );
+-        if ( it == sectionInfo.WorldMeshes.end() ) {
+-            key.Info = Engine::GAPI->GetMaterialInfoFrom( key.Texture );
+-            it = sectionInfo.WorldMeshes.emplace( key, new WorldMeshInfo ).first;
++        auto it = lastMesh;
++        if ( !lastMeshValid || it->first.Texture != key.Texture ) { // GothicCoop coop14
++            it = sectionInfo.WorldMeshes.find( key );
++            if ( it == sectionInfo.WorldMeshes.end() ) {
++                key.Info = Engine::GAPI->GetMaterialInfoFrom( key.Texture );
++                it = sectionInfo.WorldMeshes.emplace( key, new WorldMeshInfo ).first;
++            }
++            lastMesh = it;
++            lastMeshValid = true;
+         }
+ 
+         int matGroup = mat->GetMatGroup();
+ #ifdef BUILD_GOTHIC_2_6_fix
+         if ( matGroup != zMAT_GROUP_WATER && !_tex ) {
+-            if ( AdditionalCheckWaterFall( key.Texture ) ) {
++            auto waterFall = waterFalls.find( key.Texture ); // GothicCoop coop14
++            if ( waterFall == waterFalls.end() ) {
++                waterFall = waterFalls.emplace( key.Texture, AdditionalCheckWaterFall( key.Texture ) ).first;
++            }
++            if ( waterFall->second ) {
+                 matGroup = zMAT_GROUP_WATER;
+             }
+         }
+ #endif
+ 
+         // Extract poly vertices
+-        std::vector<ExVertexStruct> polyVertices;
++        polyVertices.clear();
+         polyVertices.reserve( poly->GetNumPolyVertices() );
+         for ( int v = 0; v < poly->GetNumPolyVertices(); v++ ) {
+             zCVertex* vertex = poly->getVertices()[v];
+@@ -522,6 +577,31 @@ HRESULT WorldConverter::ConvertWorldMesh( zCPolygon** polys, unsigned int numPol
+     std::list<std::vector<ExVertexStruct>*> vertexBuffers;
+     std::list<std::vector<VERTEX_INDEX>*> indexBuffers;
+ 
++    // GothicCoop coop14: this takes most of the time when a world is loaded. Every mesh only needs its own lists, so do several at once
++    std::vector<MeshInfo*> meshes;
++    for ( auto const& itx : *outSections ) {
++        for ( auto const& ity : itx.second ) {
++            for ( auto const& it : ity.second.WorldMeshes ) {
++                meshes.emplace_back( it.second );
++            }
++        }
++    }
++    RunParallel( meshes.size(), [&meshes]( size_t i ) {
++        MeshInfo* mesh = meshes[i];
++        std::vector<ExVertexStruct> indexedVertices;
++        std::vector<VERTEX_INDEX> indices;
++        IndexVertices( &mesh->Vertices[0], mesh->Vertices.size(), indexedVertices, indices );
++
++        // GothicCoop coop13: swap, see LoadWorldMeshFromFile
++        indexedVertices.shrink_to_fit();
++        indices.shrink_to_fit();
++        mesh->Vertices.swap( indexedVertices );
++        mesh->Indices.swap( indices );
++
++        // Generate normals
++        GenerateVertexNormals( mesh->Vertices, mesh->Indices );
++    } );
++
+     // Create the vertexbuffers for every material
+     for ( auto const& itx : *outSections ) {
+         for ( auto const& ity : itx.second ) {
+@@ -529,23 +609,10 @@ HRESULT WorldConverter::ConvertWorldMesh( zCPolygon** polys, unsigned int numPol
+             avgSections += XMVectorSet( (float)itx.first, (float)ity.first, 0, 0 );
+ 
+             for ( auto const& it : ity.second.WorldMeshes ) {
+-                std::vector<ExVertexStruct> indexedVertices;
+-                std::vector<VERTEX_INDEX> indices;
+-                IndexVertices( &it.second->Vertices[0], it.second->Vertices.size(), indexedVertices, indices );
+-
+-                // GothicCoop coop13: swap, see LoadWorldMeshFromFile
+-                indexedVertices.shrink_to_fit();
+-                indices.shrink_to_fit();
+-                it.second->Vertices.swap( indexedVertices );
+-                it.second->Indices.swap( indices );
+-
+                 // Create the buffers
+                 Engine::GraphicsEngine->CreateVertexBuffer( &it.second->MeshVertexBuffer );
+                 Engine::GraphicsEngine->CreateVertexBuffer( &it.second->MeshIndexBuffer );
+ 
+-                // Generate normals
+-                GenerateVertexNormals( it.second->Vertices, it.second->Indices );
+-
+                 // Optimize faces
+                 it.second->MeshVertexBuffer->OptimizeFaces( &it.second->Indices[0],
+                     reinterpret_cast<byte*>(&it.second->Vertices[0]),
+@@ -1328,12 +1395,13 @@ void WorldConverter::IndexVertices( ExVertexStruct* input, unsigned int numInput
+     std::set<std::pair<ExVertexStruct, int>, CmpClass> vertices;
+     int index = 0;
+ 
++    outIndices.reserve( numInputVertices );
+     for ( unsigned int i = 0; i < numInputVertices; i++ ) {
+-        std::set<std::pair<ExVertexStruct, int>>::iterator it = vertices.find( std::make_pair( input[i], 0/*this value doesn't matter*/ ) );
+-        if ( it != vertices.end() ) outIndices.emplace_back( it->second );
+-        else {
+-            vertices.insert( std::make_pair( input[i], index ) );
+-            outIndices.emplace_back( index++ );
++        // GothicCoop coop14: insert searches just like find did before it, one search per vertex is enough
++        auto const known = vertices.insert( std::make_pair( input[i], index ) );
++        outIndices.emplace_back( known.first->second );
++        if ( known.second ) {
++            index++;
+         }
+     }
+ 
+@@ -1360,18 +1428,22 @@ void WorldConverter::IndexVertices( ExVertexStruct* input, unsigned int numInput
+ 
+     // Check for overlaying triangles and throw them out
+     // Some mods do that for the worldmesh for example
+-    std::set<std::tuple<VERTEX_INDEX, VERTEX_INDEX, VERTEX_INDEX>> triangles;
++    // GothicCoop coop14: sorted at once instead of a std::set, that gives the same triangles in the same order
++    static_assert(sizeof( VERTEX_INDEX ) == 2, "three indices have to fit into 64 bits");
++    std::vector<unsigned long long> triangles;
++    triangles.reserve( outIndices.size() / 3 );
+     for ( size_t i = 0; i < outIndices.size(); i += 3 ) {
+-        // Insert every combination of indices here. Duplicates will be ignored
+-        triangles.insert( std::make_tuple( outIndices[i + 0], outIndices[i + 1], outIndices[i + 2] ) );
++        triangles.emplace_back( (static_cast<unsigned long long>(outIndices[i + 0]) << 32) | (static_cast<unsigned long long>(outIndices[i + 1]) << 16) | outIndices[i + 2] );
+     }
++    std::sort( triangles.begin(), triangles.end() );
++    triangles.erase( std::unique( triangles.begin(), triangles.end() ), triangles.end() );
+ 
+     // Extract the cleaned triangles to the indices vector
+     outIndices.clear();
+-    for ( auto const& it : triangles ) {
+-        outIndices.emplace_back( std::get<0>( it ) );
+-        outIndices.emplace_back( std::get<1>( it ) );
+-        outIndices.emplace_back( std::get<2>( it ) );
++    for ( unsigned long long it : triangles ) {
++        outIndices.emplace_back( static_cast<VERTEX_INDEX>(it >> 32) );
++        outIndices.emplace_back( static_cast<VERTEX_INDEX>(it >> 16) );
++        outIndices.emplace_back( static_cast<VERTEX_INDEX>(it) );
+     }
+ 
+     // Notice that the vertices in the set are not sorted by the index
+@@ -1448,6 +1520,13 @@ void WorldConverter::WrapVertexBuffers( const std::list<std::vector<ExVertexStru
+     std::vector<unsigned int> vxOffsets;
+     vxOffsets.emplace_back( 0 );
+ 
++    // GothicCoop coop14: the sizes are known
++    size_t numVertices = 0, numIndices = 0;
++    for ( auto const& itv : vertexBuffers ) numVertices += itv->size();
++    for ( auto const& iti : indexBuffers ) numIndices += iti->size();
++    outVertices.reserve( outVertices.size() + numVertices );
++    outIndices.reserve( outIndices.size() + numIndices );
++
+     // Pack vertices
+     for ( auto const& itv : vertexBuffers ) {
+         outVertices.insert( outVertices.end(), itv->begin(), itv->end() );
+diff --git a/D3D11Engine/zCWorld.h b/D3D11Engine/zCWorld.h
+index e261935..c37b85b 100644
+--- a/D3D11Engine/zCWorld.h
++++ b/D3D11Engine/zCWorld.h
+@@ -99,10 +99,14 @@ public:
+ 
+     static void __fastcall hooked_zCWorldDisposeVobs( zCWorld* thisptr, void* unknwn, zCTree<zCVob>* tree ) {
+         // Reset only if this is the main world, inventory worlds are handled differently
+-        if ( thisptr == Engine::GAPI->GetLoadedWorldInfo()->MainWorld )
++        // GothicCoop coop14: the game calls this again for every vob of the tree, 70000 times in some worlds. The first call has reset everything already
++        static unsigned int s_depth = 0;
++        if ( thisptr == Engine::GAPI->GetLoadedWorldInfo()->MainWorld && (s_depth == 0 || Engine::GAPI->HasRegisteredVobs()) )
+             Engine::GAPI->ResetVobs();
+ 
++        s_depth++;
+         HookedFunctions::OriginalFunctions.original_zCWorldDisposeVobs( thisptr, tree );
++        s_depth--;
+     }
+ 
+     static void __fastcall hooked_zCWorldVobRemovedFromWorld( zCWorld* thisptr, void* unknwn, zCVob* vob ) {

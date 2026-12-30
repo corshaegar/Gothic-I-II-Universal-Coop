@@ -270,7 +270,7 @@ namespace GOTHIC_ENGINE {
         if (!IniHas("coopMenuMouse")) { IniSetInt("coopMenuMouse", 1); written++; }             // u307 (P483): Maus in Menues an
         if (!IniHas("coopArchivBehalten")) { IniSetInt("coopArchivBehalten", 3); written++; }   // u307 (P479): 0 alle, 1 50, 2 100, 3 200, 4 500
 #if ENGINE == Engine_G2A
-        if (!IniHas("coopSaveBoost")) { IniSetInt("coopSaveBoost", 0); written++; }             // u309 (P495): SaveBoost aus
+        if (!IniHas("coopSaveBoost")) { IniSetInt("coopSaveBoost", 1); written++; }             // u310 (P497): SaveBoost an
 #endif
         CoopCamDefaults();
         CoopDiffDefaults();

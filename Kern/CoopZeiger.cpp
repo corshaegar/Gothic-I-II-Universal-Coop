@@ -64,6 +64,18 @@ namespace GOTHIC_ENGINE {
         const int cnt = parser->symtab.table.GetNum();
         if (!code || size <= 0 || cnt <= 0)
             return;
+        // u310 (P499): Die Suche lief nach jedem Laden durch den ganzen Bytecode, in Archolos 0,1 s. Ist er noch wie nach dem letzten Lauf, gibt es
+        // nichts umzustellen. Eine Pruefsumme statt eines Merkers, weil zParserExtender Skripte nachladen kann
+        static int letzteZahl = -1;
+        static unsigned int letzteSumme = 0;
+        auto pruefsumme = [&]() {
+            unsigned int h = 2166136261u ^ (unsigned int)size;
+            for (int q = 0; q + 4 <= size; q += 4)
+                h = (h ^ *(const unsigned int*)(code + q)) * 16777619u;
+            return h;
+        };
+        if (!CoopZeigerProbe() && cnt == letzteZahl && pruefsumme() == letzteSumme)
+            return;
         std::vector<std::pair<int, int>> owners;   // Code-Anfang -> Symbol (Funktion, Prototyp, Instanz)
         std::map<int, int> funcAt;                  // Code-Anfang -> Funktionssymbol
         for (int i = 0; i < cnt; i++) {
@@ -179,6 +191,8 @@ namespace GOTHIC_ENGINE {
             if (nurZaehlen)
                 return;
         }
+        letzteZahl = cnt;
+        letzteSumme = pruefsumme();
         if (!n)
             return;
         CoopZeigerFixed += n;
