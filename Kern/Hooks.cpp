@@ -1737,7 +1737,7 @@ namespace GOTHIC_ENGINE {
 
         // u206 (P240): auch beim Gespraechsbeginn - Aufstehen zum Gespraech (Helpers.cpp CoopTalkStarting)
         if (puppets) {
-            const bool talking = IsPlayerTalkingWithNpc(_this->homeVob) || CoopNpcInDialogWithPlayer(_this->homeVob);
+            const bool talking = IsPlayerTalkingWithNpc(_this->homeVob) || CoopNpcInDialogWithPlayer(_this->homeVob) || CoopSzeneMit(_this->homeVob);   // u308 (P482): auch wer in der eigenen Szene mitspielt
             // u210 (P245): im Gespraechsbeginn nur Aufstehen, Drehen, Stehen (CoopTalkStartAniOk)
             if (talking || (CoopTalkStarting(_this->homeVob) && a && CoopTalkStartAniOk(a->aniName.ToChar()))) {
                 if (!talking) {

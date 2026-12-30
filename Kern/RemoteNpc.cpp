@@ -259,7 +259,7 @@ namespace GOTHIC_ENGINE {
             // Waehrend der Spieler mit diesem NPC spricht, keine Host-Daten anwenden. Erkennung auch
             // ueber die Dialogverwaltung, nicht nur ueber den Kameramodus (siehe CoopNpcInDialogWithPlayer).
             // u206 (P240): auch beim Gespraechsbeginn (Aufstehen), sonst ueberschreibt der Host das Aufstehen
-            if (npc && (IsPlayerTalkingWithNpc(npc) || CoopNpcInDialogWithPlayer(npc) || CoopTalkStarting(npc))) {
+            if (npc && (IsPlayerTalkingWithNpc(npc) || CoopNpcInDialogWithPlayer(npc) || CoopTalkStarting(npc) || CoopSzeneMit(npc))) {   // u308 (P482): auch wer in der eigenen Szene mitspielt
                 CoopDiagUpdateSkipped(zSTRING(name).ToChar(), (int)localUpdates.size());
                 return;
             }

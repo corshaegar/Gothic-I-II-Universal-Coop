@@ -342,6 +342,35 @@ namespace GOTHIC_ENGINE {
                 MyBodyMesh.c_str(), MyBodyTextVarNr, MySkin + 1);
     }
 
+#if ENGINE == Engine_G2A
+    // u308 (P489, ein Spieler, 29.12.: "you can see your character as deafult hero"): New Balance setzt den Helden nach jedem Laden und bei jedem Anlegen von
+    // Ausruestung mit RX_ApplyHeroHead (Mdl_SetVisualBody) auf den Standardhelden zurueck - das gewaehlte Aussehen sah nur der Partner. Wer im
+    // COOP-Menue etwas anderes gewaehlt hat als die Vorgabe, behaelt es jetzt auch an sich selbst. Unter Helm und Kapuze bleibt der kahle Kopf der
+    // Mod (sonst stehen Haare heraus). Ohne eigene Wahl bleibt alles bei der Mod (Taetowierung, Vampir). Verwandelt: kein hum_body, unberuehrt
+    bool CoopNbActive();   // Mods/ModNewBalance.cpp
+    static bool CoopLookGewaehlt() {
+        return _stricmp(MyHeadMesh.c_str(), CoopHeadMeshes[0]) || _stricmp(MyBodyMesh.c_str(), CoopBodyMeshes[0]) || MyHeadVarNr != 18 || MyBodyTextVarNr != 9;
+    }
+
+    static bool CoopLookSkriptwert(const char* name) {
+        zCPar_Symbol* s = parser ? parser->GetSymbol(zSTRING(name)) : NULL;
+        return s && s->type == zPAR_TYPE_INT && s->single_intdata != 0;
+    }
+
+    void __fastcall oCNpc_SetAdditionalVisuals_Coop(oCNpc* _this, void* vtable, zSTRING& body, int bodyTex, int skin, zSTRING& head, int face, int teeth, int armor);
+    CInvoke<void(__thiscall*)(oCNpc*, zSTRING&, int, int, zSTRING&, int, int, int)> Ivk_oCNpc_SetAdditionalVisuals_Coop(CoopAddr::oCNpc_SetAdditionalVisuals,
+        &oCNpc_SetAdditionalVisuals_Coop, CoopAddr::oCNpc_SetAdditionalVisuals ? COOP_IVK(Look) : IVK_DISABLED);
+    void __fastcall oCNpc_SetAdditionalVisuals_Coop(oCNpc* _this, void* vtable, zSTRING& body, int bodyTex, int skin, zSTRING& head, int face, int teeth, int armor) {
+        if (_this && _this == player && CoopNbActive() && (ServerThread || ClientThread) && CoopLookGewaehlt() && !_strnicmp(body.ToChar(), "hum_body", 8)) {
+            const bool haube = !_stricmp(head.ToChar(), "HUM_HEAD_BALD") && (CoopLookSkriptwert("HELMISUP") || CoopLookSkriptwert("ARMORWITHCAPISUP"));
+            zSTRING b(MyBodyMesh.c_str()), h(haube ? "HUM_HEAD_BALD" : MyHeadMesh.c_str());
+            Ivk_oCNpc_SetAdditionalVisuals_Coop(_this, b, MyBodyTextVarNr, MySkin, h, MyHeadVarNr, teeth, armor);
+            return;
+        }
+        Ivk_oCNpc_SetAdditionalVisuals_Coop(_this, body, bodyTex, skin, head, face, teeth, armor);
+    }
+#endif
+
     // Plugin.cpp: Aussehen/Name im Menue geaendert -> INIT_NPC neu senden.
     bool CoopLookTakeChanged() {
         const bool c = CoopLookChanged;

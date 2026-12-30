@@ -1123,6 +1123,96 @@ namespace GOTHIC_ENGINE {
         return true;
     }
 
+    // u308 (P482, Spieler von Archolos 29.12.: "Client can't start dialogue that would trigger a cutscene ... its locked without option to use Esc"):
+    // In einer Szene wartet der Held mit AI_WaitTillEnd auf den letzten Befehl einer weiteren Person (LeGos TRIA_Start: aufstehen, umdrehen;
+    // Archolos: hingehen). Beim Client ist sie Puppe des Hosts: Der StartAni-Haken liess sie nicht aufstehen oder gehen, die Daten des Hosts
+    // stellten sie zurueck. Ihr Befehl wurde nie fertig, der Held wartete fuer immer. Jetzt gilt wie der Gespraechspartner, auf wen der eigene
+    // Held, sein Gespraechspartner oder ein anderer Beteiligter gerade wartet (EV_WAITTILLEND, die Person steht in target). Allgemein (G1/G2A).
+    // Wer einmal dazugehoert, bleibt es bis zum Ende des Gespraechs - sonst springt er zwischen zwei Saetzen an den Platz des Hosts zurueck.
+    bool CoopClientAlone();                      // u29: CoopWorlds.cpp
+    static std::vector<oCNpc*> CoopSzeneLeute;   // je Bild neu, nur Zeigervergleich
+    static long long CoopSzeneMs = -1, CoopSzeneSeitMs = 0;
+    bool CoopSzeneAus = false;                   // nur Coop-Test: Gegenprobe ohne P482
+
+    static void CoopSzeneSammeln() {
+        const std::vector<oCNpc*> vorher = CoopSzeneLeute;
+        CoopSzeneLeute.clear();
+        if (!player || !ogame || IsLoadingLevel || CoopClientAlone())
+            return;
+        std::vector<oCNpc*> offen(1, player);
+        oCInformationManager& im = oCInformationManager::GetInformationManager();
+        static bool vorherGespraech = false;
+        const bool gespraech = im.Npc && !im.IsDone && im.Player == player && im.Npc != player;
+        if (gespraech)
+            offen.push_back(im.Npc);
+        const size_t fest = offen.size();
+        if (gespraech && vorherGespraech && !vorher.empty())   // nur, wer noch in der Welt ist - die alten Zeiger werden bloss verglichen
+            for (zCListSort<oCNpc>* l = CoopWorldNpcListFirst(ogame->GetGameWorld()); l; l = l->next)
+                if (l->data && l->data != im.Npc && std::find(vorher.begin(), vorher.end(), l->data) != vorher.end() && !l->data->IsDead())
+                    offen.push_back(l->data);
+        vorherGespraech = gespraech;
+        oCMsgConversation* wartet = NULL;   // der erste Wartebefehl des Helden, fuer das Log unten
+        for (size_t i = 0; i < offen.size() && offen.size() < 12; i++) {
+            zCEventManager* em = offen[i]->GetEM(TRUE);
+            for (int k = 0; em && k < em->GetNumMessages(); k++) {
+                zCEventMessage* m = em->GetEventMessage(k);
+                oCMsgConversation* c = m && !m->IsDeleted() ? zDYNAMIC_CAST<oCMsgConversation>(m) : NULL;
+                if (!c || c->subType != oCMsgConversation::EV_WAITTILLEND || !c->target || c->target->GetCharacterClass() != 2)
+                    continue;
+                oCNpc* n = (oCNpc*)c->target;
+                if (!i && !wartet)
+                    wartet = c;
+                if (n != player && !PlayerNpcs.count(n) && !n->IsDead() && std::find(offen.begin(), offen.end(), n) == offen.end())
+                    offen.push_back(n);
+            }
+        }
+        CoopSzeneLeute.assign(offen.begin() + fest, offen.end());
+
+        // Log: je Sitzung hoechstens 60 Zeilen
+        static int CoopSzeneLogZeilen = 0;
+        for (size_t i = 0; i < CoopSzeneLeute.size() && CoopSzeneLogZeilen < 60; i++) {
+            oCNpc* n = CoopSzeneLeute[i];
+            if (!n || std::find(vorher.begin(), vorher.end(), n) != vorher.end())
+                continue;
+            OthelloCompatLog("[%lld s, %s] Szene: %s bewegt sich hier selbst - der eigene Held wartet auf ihn (P482)", DiagSeconds(), DiagRole(),
+                n->GetObjectName().ToChar());
+            CoopSzeneLogZeilen++;
+        }
+
+        static oCMsgConversation* vorherWartet = NULL;   // nur Zeigervergleich
+        if (wartet != vorherWartet) {
+            vorherWartet = wartet;
+            CoopSzeneSeitMs = CurrentMs;
+        }
+        else if (wartet && CurrentMs >= CoopSzeneSeitMs + 30000 && CoopSzeneLogZeilen < 60) {
+            oCNpc* n = (oCNpc*)wartet->target;
+            int befehle = 0;
+            std::string art = "-";
+            if (zCEventManager* em = n ? n->GetEM(TRUE) : NULL) {
+                befehle = em->GetNumMessages();
+                if (befehle > 0) {
+                    if (zCEventMessage* m = em->GetEventMessage(0))
+                        if (!m->IsDeleted())
+                            art = zSTRING(m->MD_GetSubTypeString(m->GetSubType())).ToChar();
+                }
+            }
+            OthelloCompatLog("[%lld s, %s] Szene: der Held wartet seit 30 s auf %s - %d Befehle, zuerst %s (P482)", DiagSeconds(), DiagRole(),
+                n ? n->GetObjectName().ToChar() : "?", befehle, art.c_str());
+            CoopSzeneLogZeilen++;
+            CoopSzeneSeitMs = CurrentMs + 3600000;   // je Wartezeit nur eine Zeile
+        }
+    }
+
+    bool CoopSzeneMit(zCVob* vob) {
+        if (!vob || !ClientThread || ServerThread || CoopSzeneAus)
+            return false;
+        if (CoopSzeneMs != CurrentMs) {
+            CoopSzeneMs = CurrentMs;
+            CoopSzeneSammeln();
+        }
+        return std::find(CoopSzeneLeute.begin(), CoopSzeneLeute.end(), (oCNpc*)vob) != CoopSzeneLeute.end();
+    }
+
     float GetDistance3D(float aX, float aY, float aZ, float bX, float bY, float bZ)
     {
         float distX = aX - bX;

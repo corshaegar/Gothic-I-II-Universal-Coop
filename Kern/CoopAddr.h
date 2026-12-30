@@ -78,6 +78,7 @@ namespace GOTHIC_ENGINE {
         static const uint oCMobContainer_RemoveN           = COOP_ENGINE_SWITCH(0x00683F40, 0x006B3AB0, 0x006C7FF0, 0x00726080);   // oCMobContainer::oCItem* Remove( oCItem*, int ) - Haken Truhe entnehmen mit Menge (E1)
         static const uint oCNpcInventory_RemoveN           = COOP_ENGINE_SWITCH(0x0066D140, 0x0069A8D0, 0x006AF330, 0x0070CE20);   // oCNpcInventory::oCItem* Remove( oCItem*, int ) - Haken Pluendern mit Menge (E6)
         static const uint oCNpcInventory_Remove            = COOP_ENGINE_SWITCH(0x0066CE00, 0x0069A580, 0x006AF0F0, 0x0070CBE0);   // oCNpcInventory::void Remove( oCItem* ) - Haken Pluendern (E6)
+        static const uint oCNpcInventory_ClearInventory    = COOP_ENGINE_SWITCH(0x0066BC50, 0x00699370, 0x006AE2C0, 0x0070BDB0);   // oCNpcInventory::void ClearInventory() - Haken Schnellpluendern (u308, P487)
         // oCItemContainer::oCItem* Remove( oCItem*, int ) - Haken Pluendern einer Teilmenge (E6b, u13). G2A geprueft: nimmt das
         // Fenster weniger als den ganzen Stapel, setzt die Funktion nur amount herab (0x00709524) - ohne oCNpcInventory::Remove.
         // G1 nicht geprueft (dort laeuft E6 seit v15) - 0 = kein Haken (SDK-Werte: G1 0x006693D0, G1A 0x00696F30, G2 0x006AB9F0)
@@ -111,6 +112,7 @@ namespace GOTHIC_ENGINE {
         static const uint oCNpc_CollectFocusVob            = COOP_ENGINE_SWITCH(0x00690D70, 0x006C2210, 0x006D53F0, 0x00733A10);   // oCNpc::void CollectFocusVob( int ) (G1/G1A ohne Parameter) - u297 (P408): Mitspieler bei der Fokussuche ausgeblendet
         static const uint oCNpc_ToggleFocusVob             = COOP_ENGINE_SWITCH(0x00690910, 0x006C1D70, 0x006D4F90, 0x007335B0);   // oCNpc::void ToggleFocusVob( int ) - u297 (P408): ebenso
         static const uint oCNpc_DoDie                      = COOP_ENGINE_SWITCH(0x006934A0, 0x006C4BF0, 0x006D8000, 0x00736760);   // oCNpc::void DoDie( oCNpc* ) - u282 (P363): eigener Held liegt statt zu sterben
+        static const uint oCNpc_SetAdditionalVisuals       = COOP_ENGINE_SWITCH(0, 0, 0, 0x00738350);   // oCNpc::void SetAdditionalVisuals( zSTRING&, int, int, zSTRING&, int, int, int ) - Haken eigenes Aussehen, nur New Balance (u308, P489)
         static const uint oCNpc_CheckModelOverlays         = COOP_ENGINE_SWITCH(0x0068DA20, 0x006BE2E0, 0x006D1E00, 0x007301D0);   // oCNpc::void CheckModelOverlays() - Haken (Hooks.cpp)
         static const uint zCModel_GetProgressPercent       = COOP_ENGINE_SWITCH(0x005652C0, 0x0057DC40, 0x00579E20, 0x0057F340);   // zCModel::float GetProgressPercent( int ) const - Haken ohne laufende Animation 0 (A17)
         static const uint zCModel_GetProgressPercentName   = COOP_ENGINE_SWITCH(0x00565210, 0x0057DB80, 0x00579D70, 0x0057F290);   // zCModel::float GetProgressPercent( zSTRING const& ) const - Haken ebenso, per Name (A17)

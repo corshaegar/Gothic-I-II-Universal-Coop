@@ -94,6 +94,7 @@ namespace GOTHIC_ENGINE {
     static long long PendingGoneCheckMs = 0;
     static std::map<oCMobContainer*, CoopBestand> ChestDirty;      // Truhe ohne Oeffnen veraendert: Stand vorher
     static int ChestHookDepth = 0;
+    static oCMobContainer* ChestFokus = NULL;                      // u308 (P487): Truhe im Fokus, siehe ChestFokusPulse
     static int WorldSyncApplying = 0;                              // > 0: eigene Aenderung, nicht melden
     void CoopWorldSyncEigene(int d) { WorldSyncApplying += d; }   // u300 (P415): RemoteNpc.cpp, angezeigte Runen und Fackeln
     static oCMobContainer* CoopTruheObj = NULL;                    // u97: gemeinsame Coop-Truhe (CoopTruhe.cpp) - keine Welt-Truhe
@@ -268,6 +269,26 @@ namespace GOTHIC_ENGINE {
         return b;
     }
 
+    // u308 (P487): Bestand eines NPC-Inventars (Schnellpluendern leert es mit ClearInventory, ohne Remove)
+    static CoopBestand NpcInvBestand(oCNpcInventory* inv) {
+        CoopBestand b;
+        if (!inv)
+            return b;
+#if ENGINE >= Engine_G2
+        for (zCListSort<oCItem>* n = inv->inventory.next; n; n = n->next) {
+            if (n->data)
+                b[CoopItemInst(n->data)] += CoopItemAmount(n->data);
+        }
+#else
+        for (int k = 0; k < INV_MAX; k++)
+            for (zCListSort<oCItem>* n = inv->inventory[k].next; n; n = n->next) {
+                if (n->data)
+                    b[CoopItemInst(n->data)] += CoopItemAmount(n->data);
+            }
+#endif
+        return b;
+    }
+
     static std::string BestandText(const CoopBestand& b) {
         std::string s;
         char num[16];
@@ -330,6 +351,7 @@ namespace GOTHIC_ENGINE {
     static int ChestAdjustRaw(oCMobContainer* c, const std::string& inst, int delta);
     static int ChestAdjust(oCMobContainer* c, const std::string& inst, int delta) {
         WorldSyncApplying++;   // die eigenen Insert/Remove nicht als Quickloot melden
+        if (c == ChestFokus) ChestFokus = NULL;   // u308 (P487): auch nicht als Schnellpluendern (CoopChestDropItem geht an den Haken vorbei)
         const int r = ChestAdjustRaw(c, inst, delta);
         WorldSyncApplying--;
         return r;
@@ -1054,8 +1076,48 @@ namespace GOTHIC_ENGINE {
         return done;
     }
 
+    // u308 (P487, ein Spieler, 29.12.: "u can loot somethign with quickloot and the items will still be there for your partner"): Das Schnellpluendern von
+    // New Balance legt dem Helden jeden Gegenstand neu an und leert die Liste der Truhe selbst, ohne oCMobContainer::Remove - die Haken sahen es
+    // nicht, erst Oeffnen und Schliessen glich ab. Darum wird der Inhalt der Truhe im Fokus des eigenen Helden je Bild verglichen (billiger
+    // Stempel). Aendert er sich an den Haken vorbei, gilt der Stand vom Bild davor als "vorher". Allgemein (alle Spiele)
+    static oCMobContainer* ChestFokusTest = NULL;   // nur Coop-Test: diese Truhe statt der im Fokus
+    static CoopBestand ChestFokusBestand;
+    static unsigned ChestFokusStempel = 0;
+    static zVEC3 ChestFokusPos;
+
+    static unsigned ChestStempel(oCMobContainer* c) {
+        unsigned h = 17;
+        for (zCListSort<oCItem>* n = c->containList.next; n; n = n->next)
+            h = h * 31 + (unsigned)n->data + (n->data ? (unsigned)n->data->amount : 0);
+        return h;
+    }
+
+    static void ChestFokusPulse() {
+        oCMobContainer* c = ChestFokusTest ? ChestFokusTest : player ? zDYNAMIC_CAST<oCMobContainer>(player->GetFocusVob()) : NULL;
+        if (ChestFokus && ChestFokus != c) {   // Blick gewechselt, vielleicht gleich nach dem Pluendern: die alte Truhe noch einmal vergleichen.
+            oCMobContainer* alt = ChestFokus;   // Der Zeiger gilt nur, wenn sie noch in der Welt steht
+            ChestFokus = NULL;
+            if (FindChest(ChestFokusPos) == alt && !ChestOpenSnapshot.count(alt) && !ChestDirty.count(alt) && ChestStempel(alt) != ChestFokusStempel)
+                ChestDirty[alt] = ChestFokusBestand;
+        }
+        if (!c || c == CoopTruheObj || ChestOpenSnapshot.count(c) || ChestDirty.count(c)) {
+            ChestFokus = NULL;   // offenes Fenster und Haken melden selbst
+            return;
+        }
+        const unsigned h = ChestStempel(c);
+        if (c == ChestFokus && h == ChestFokusStempel)
+            return;
+        if (c == ChestFokus)
+            ChestDirty[c] = ChestFokusBestand;   // FlushChestDirty meldet den Unterschied
+        ChestFokus = c;
+        ChestFokusPos = c->GetPositionWorld();
+        ChestFokusStempel = h;
+        ChestFokusBestand = ChestBestand(c);
+    }
+
     // Truhe ohne geoeffnetes Fenster veraendert (Quickloot, Skripte): Stand vorher merken.
     static void ChestChangeBegin(oCMobContainer* c) {
+        if (c == ChestFokus) ChestFokus = NULL;   // u308 (P487): die Haken melden selbst
         if (ChestHookDepth++ > 0)
             return;   // Remove(item, n) ruft Remove(item) - nur der aeussere Aufruf zaehlt
         if (WorldSyncApplying || !c || ChestOpenSnapshot.count(c) || ChestDirty.count(c) || !WorldSyncAktiv())
@@ -1598,6 +1660,7 @@ namespace GOTHIC_ENGINE {
         if (changes || lockChanged)
             WorldSyncLog("Truhe %s (%s): %s -> %s%s", key.c_str(), why, vorher.empty() ? "leer" : vorher.c_str(),
                 BestandText(ChestBestand(c)).c_str(), lockChanged ? (lk ? " [verschlossen]" : " [aufgeschlossen]") : "");
+        if (c == ChestFokus) ChestFokus = NULL;   // u308 (P487): die Haken melden selbst
     }
 
     static void ReconcileItems() {
@@ -2159,6 +2222,7 @@ namespace GOTHIC_ENGINE {
             kv.first->Release();
         MobWach.clear();
         ChestDirty.clear();
+        ChestFokus = ChestFokusTest = NULL;   // u308 (P487): Zeiger der alten Welt gelten nicht mehr
         ChestLocks.clear();
         ChestOpenSnapshot.clear();
         ChestPendingDiffs.clear();
@@ -2221,12 +2285,14 @@ namespace GOTHIC_ENGINE {
         }
         if (!WorldSyncAktiv()) {
             ChestDirty.clear();
+            ChestFokus = NULL;   // u308 (P487)
             LootRemovals.clear();
             PlayerReceived.clear();
             NpcDropsClear();   // u156
             ProjectilesClear();   // u157
             return;
         }
+        ChestFokusPulse();   // u308 (P487): Schnellpluendern an den Truhen-Haken vorbei
         FlushChestDirty();
         FlushNpcLoot();
         NpcDropsPulse();   // u156 (P161)
@@ -2414,6 +2480,22 @@ namespace GOTHIC_ENGINE {
         NpcInvHookDepth--;
         if (rec)
             NpcLootRecord(owner, inst, n);
+    }
+
+    // u308 (P487): Schnellpluendern einer Leiche in New Balance - die Gegenstaende entstehen beim Helden neu, danach leert ClearInventory das
+    // Inventar am Stueck, ohne Remove zu rufen. Gezaehlt wird wie oben nur, was im selben Bild beim eigenen Helden ankam (FlushNpcLoot)
+    void __fastcall oCNpcInventory_ClearInventory_Coop(oCNpcInventory* _this, void* vtable);
+    CInvoke<void(__thiscall*)(oCNpcInventory*)> Ivk_oCNpcInventory_ClearInventory_Coop(CoopAddr::oCNpcInventory_ClearInventory, &oCNpcInventory_ClearInventory_Coop, COOP_IVK(World));
+    void __fastcall oCNpcInventory_ClearInventory_Coop(oCNpcInventory* _this, void* vtable) {
+        oCNpc* owner = NULL;
+        CoopBestand weg;
+        if (NpcInvHookDepth == 0 && NpcLootRelevant(_this, owner))
+            weg = NpcInvBestand(_this);
+        NpcInvHookDepth++;
+        Ivk_oCNpcInventory_ClearInventory_Coop(_this);
+        NpcInvHookDepth--;
+        for (auto const& kv : weg)
+            NpcLootRecord(owner, kv.first, kv.second);
     }
 
     // u13 (E6b, Gothic 2): Teilmenge aus dem Pluender-Fenster. G2A oCItemContainer::Remove(item, n) (0x007094E0): ist der Stapel

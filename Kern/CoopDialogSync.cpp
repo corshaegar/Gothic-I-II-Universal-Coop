@@ -756,6 +756,38 @@ namespace GOTHIC_ENGINE {
         };
         const int onEq = parser->GetIndex(zSTRING("C_ITEM.ON_EQUIP"));
         const int onUneq = parser->GetIndex(zSTRING("C_ITEM.ON_UNEQUIP"));
+        // u308 (P488): Einmal-Boni aus Gegenstaenden und Lesepulten zaehlen je Held. In Archolos gibt jedes Gericht einmal einen
+        // Punkt (MEAL_*_CHECKBONUS), Lernbuecher geben einmal Geschick und Kampfstaerke (TALENTBOOK_*_LEARNED); solche Merker galten
+        // bisher als gemeinsame Story-Werte - isst oder liest einer, geht der andere leer aus (Xeres: 28 Lesepulte). Regel: eine
+        // globale Ganzzahl gehoert dem Helden, wenn sie nur in Benutzen-Funktionen (Gegenstands-Instanz in C_ITEM.ON_STATE, oder
+        // *_S1 mit DOC_CREATE/DOC_CREATEMAP) vorkommt und dort geschrieben wird; tut eine dieser Funktionen auch etwas fuer beide
+        // (WLD_*, LOG_*, CREATEINV, B_PLAYERFIND, B_STARTOTHER, NPC_EXCHANGE), bleibt sie gemeinsam. Anfangswerte in
+        // INIT_/STARTUP_/B_INIT/RX_INIT stoeren nicht. Nachgerechnet mit werkzeug\lesemerker.py
+        const int onState = parser->GetIndex(zSTRING("C_ITEM.ON_STATE"));
+        std::vector<unsigned char> art(cnt, 0);   // 1 = tut etwas fuer beide, 2 = DOC_CREATE/DOC_CREATEMAP, 3 = Anfangswerte
+        {
+            static const char* const weltPrefixe[] = { "WLD_INSERT", "WLD_SPAWN", "WLD_SEND", "LOG_", "B_LOG", "CREATEINV",
+                "B_PLAYERFIND", "B_STARTOTHER", "NPC_EXCHANGE" };
+            static const char* const initPrefixe[] = { "INIT_", "STARTUP_", "B_INIT", "RX_INIT" };
+            for (int i = 0; i < cnt; i++) {
+                zCPar_Symbol* s = parser->symtab.table[i];
+                if (!s || s->type != zPAR_TYPE_FUNC)
+                    continue;
+                const char* nm = s->name.ToChar();
+                if (!nm)
+                    continue;
+                if (!strcmp(nm, "DOC_CREATE") || !strcmp(nm, "DOC_CREATEMAP"))
+                    art[i] = 2;
+                for (const char* p : weltPrefixe)
+                    if (!strncmp(nm, p, strlen(p)))
+                        art[i] = 1;
+                for (const char* p : initPrefixe)
+                    if (!strncmp(nm, p, strlen(p)))
+                        art[i] = 3;
+            }
+        }
+        std::set<int> weltlich, buchen, benutzen;
+        std::map<int, std::set<int>> nutzer;
         std::map<int, std::set<int>> calls, writers;
         std::set<int> roots;
         int p1op = -1, p1arg = 0, p2op = -1, p2arg = 0;
@@ -779,12 +811,29 @@ namespace GOTHIC_ENGINE {
                 auto f = funcAt.find(arg);
                 if (f != funcAt.end())
                     calls[o].insert(f->second);
+                if (f != funcAt.end()) {   // u308 (P488)
+                    if (art[f->second] == 1)
+                        weltlich.insert(o);
+                    else if (art[f->second] == 2)
+                        buchen.insert(o);
+                }
+            }
+            else if (op == 62 && arg >= 0 && arg < cnt && art[arg]) {   // u308 (P488): Ruf eines Externals
+                if (art[arg] == 1)
+                    weltlich.insert(o);
+                else if (art[arg] == 2)
+                    buchen.insert(o);
             }
             else if ((op == 9 || (op >= 19 && op <= 22)) && (p1op == 65 || p1op == 245) && isGlobalInt(p1arg))
                 writers[p1arg].insert(o);
+            else if ((op == 65 || op == 245) && isGlobalInt(arg))   // u308 (P488): Wert kommt in dieser Funktion vor
+                nutzer[arg].insert(o);
             else if (op == 72 && p1op == 65 && (p1arg == onEq || p1arg == onUneq) && (p2op == 64 || p2op == 65)
                 && p2arg >= 0 && p2arg < cnt && parser->symtab.table[p2arg] && parser->symtab.table[p2arg]->type == zPAR_TYPE_FUNC)
                 roots.insert(p2arg);
+            else if (op == 72 && (p1op == 65 || p1op == 245) && p1arg == onState && (p2op == 64 || p2op == 65)   // u308 (P488): Benutzen-Funktion
+                && p2arg >= 0 && p2arg < cnt && parser->symtab.table[p2arg] && parser->symtab.table[p2arg]->type == zPAR_TYPE_FUNC)
+                benutzen.insert(p2arg);
             p2op = p1op; p2arg = p1arg;
             p1op = op; p1arg = arg;
             q += len;
@@ -834,6 +883,48 @@ namespace GOTHIC_ENGINE {
                 }
         if (library)
             DialogLog("Heldenwerte: %d Werte von Ikarus/LeGo/GFA/Spine aus Helden-Funktionen ausgelassen - sie gehoeren zum Spielstand (P206)", library);
+        // u308 (P488): Lesepulte (Name endet auf _S1 und ruft DOC_CREATE/DOC_CREATEMAP) und danach die Regel ueber die Nutzer
+        for (int o : buchen) {
+            zCPar_Symbol* f = o >= 0 ? parser->symtab.table[o] : NULL;   // -1 = Code vor der ersten Funktion
+            if (f && f->type == zPAR_TYPE_FUNC) {
+                const char* nm = f->name.ToChar();
+                const int ln = nm ? (int)strlen(nm) : 0;
+                if (ln >= 3 && !strcmp(nm + ln - 3, "_S1"))
+                    benutzen.insert(o);
+            }
+        }
+        std::string einmalSample;
+        int einmal = 0;
+        for (auto& n : nutzer) {
+            const auto w = writers.find(n.first);
+            if (w == writers.end())
+                continue;   // wird nirgends geschrieben
+            bool passt = true, geschrieben = false;
+            for (int o : n.second) {
+                if (benutzen.count(o)) {
+                    if (weltlich.count(o))
+                        passt = false;   // die Funktion tut auch etwas fuer beide - bleibt gemeinsam
+                    else if (w->second.count(o))
+                        geschrieben = true;
+                }
+                else if (o < 0 || art[o] != 3)
+                    passt = false;   // kommt auch woanders vor
+            }
+            if (!passt || !geschrieben)
+                continue;
+            zCPar_Symbol* v = parser->symtab.table[n.first];
+            if (!v || DlgScriptLibraryVar(v->name.ToChar()))
+                continue;
+            if (!strcmp(v->name.ToChar(), "COOP_TRUHE_OEFFNEN"))   // Merker der Coop-Truhe (COOP_ITEMS.D): gilt nur im Augenblick des Benutzens, kein Bonus
+                continue;
+            if (!StoryHeroVars.insert(v).second)
+                continue;
+            einmal++;
+            if (einmalSample.size() < 300)
+                einmalSample += (einmalSample.empty() ? "" : ", ") + std::string(v->name.ToChar());
+        }
+        if (einmal)
+            DialogLog("Heldenwerte: %d Einmal-Boni aus Gegenstaenden und Lesepulten zaehlen je Held (P488): %s", einmal, einmalSample.c_str());
         int extra = 0;   // u26
         for (const char* nm : StoryHeroVarsExtra) {
             zCPar_Symbol* v = parser->GetSymbol(zSTRING(nm));

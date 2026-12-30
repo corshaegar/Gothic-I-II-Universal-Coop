@@ -7,7 +7,7 @@ At the very bottom you will find the history before the first release: the Othel
 (github.com/corshaegar/Othello-Coop) and the unreleased versions u1–u61 that became 0.2.0. This way, every change since the very
 first version is recorded here.
 
-## 0.14.0 – Less disk space for backups, mouse in menus optional, diary in your language, the partner's potions and bonuses (Gothic I u307, Gothic II u307, Othello u307, Legend of Ahssun u307, Archolos u307, Xeres' Rückkehr u307, New Balance u307)
+## 0.14.0 – Less disk space for backups, mouse in menus optional, diary in your language, dialogues with a cutscene, the partner's potions and bonuses (Gothic I u308, Gothic II u308, Othello u308, Legend of Ahssun u308, Archolos u308, Xeres' Rückkehr u308, New Balance u308)
 
 Unless noted otherwise, all changes apply to every game.
 
@@ -19,12 +19,16 @@ Unless noted otherwise, all changes apply to every game.
 
 **Fixes**
 
+- **Dialogues with a cutscene** (u308): When the partner who joined started a dialogue in which another person is supposed to stand up, come over or say something, that person did not move on their PC. The hero waited forever and the dialogue could not be ended. Now the scene goes on. This showed up in Archolos.
+- **One-time bonuses for both** (u308): Books, dishes and lecterns that only give something once now count for each hero separately. Until now the second one often went away empty-handed, in Archolos with most dishes and the teaching books, in Xeres' Rückkehr with many lecterns. What is already used up in an older shared save stays used up.
 - **The partner's potions and bonuses** (u307): After loading together, the bonus of a timed potion stayed with the partner forever, and bonuses from weapons or jewellery to hit chance and fighting style could get stuck. Now their potions continue with the time left, and after loading they have the same values as when saving. This showed up in Archolos. Values that are already wrong in an older save stay wrong.
 - **New game for two** (u307): When the host started a brand-new game, the partner used to join with a hero from another playthrough, for example at level 15. Now the partner starts with a fresh hero as well. Each game remembers when it was started for this.
 - **Weapons of fallen enemies** (u307): When several enemies died close together, one of their weapons was sometimes missing on the ground for the partner and could not be picked up. Both now see the same number.
 - **Trading with quest items in the shared inventory** (u307): While one player was trading, the other could not hand in shared quest items, and the trading player could sell them by mistake. They now stay in the shared inventory during a trade. Take an item out first if you do want to sell it.
 - **Deadly falls** (u307): A player defeated in a fight stays down in co-op instead of dying, but a long fall still killed. Now you only go down after a fall as well, and get back up by yourself after a few seconds or are picked up by your partner. Drowning remains deadly, and if both of you are down, the last shared save is loaded as before.
 - **Crash while loading** (u307): If an item was still falling to the ground at the moment a save was loaded, for example the weapon of a defeated enemy, the game could crash. This no longer happens.
+- **New Balance: quick looting** (u308): When one of you emptied a chest or a defeated enemy with the quick loot key, the items stayed there for the partner and could be taken a second time. Now they are gone on both PCs.
+- **New Balance: your own look** (u308): Only your partner saw the look you chose in the COOP menu, because the mod reset your own hero after every load and whenever you equipped something. Now you see it yourself as well. Tattoos and the shaved head from the mod then do not show on your hero. If you have not chosen anything, your hero looks as before.
 - **New Balance: COOP in the settings** (u307): The COOP row was missing from the Settings menu because there was no room left for it. You could only get there through the co-op menu. The rows now move a little closer together.
 - **New Balance: starting through GothicStarter** (u307): If you started the game with GothicStarter.exe, the co-op ran without its adjustments for New Balance. A partner who had started Gothic2.exe directly was turned away when connecting. It no longer matters how you start the game.
 - **Script values across two worlds** (u307): If both loaded together while standing in different worlds, a value the mod set right after loading never reached the other player. It showed up in Xeres' Rückkehr.
