@@ -240,7 +240,7 @@ namespace GOTHIC_ENGINE {
                 npc->ClearEM();
                 npc->SetEnemy(figure);
                 CoopNoWhirl(npc);   // v100 (C21)
-                npc->state.StartAIState(zSTRING("ZS_ATTACK"), FALSE, 0, 0.f, FALSE);
+                CoopStartGegen(npc, "ZS_ATTACK", figure);   // u309 (P490)
             }
             else
                 npc->SetEnemy(figure);
@@ -699,12 +699,28 @@ namespace GOTHIC_ENGINE {
             i++;
         }
         static bool wasDown = false;
+        // u309 (P494): Verarbeitet der Host den Schlag, der den Helden umwarf, erst nach dem Aufstehen, liegt die Figur dort wieder und keiner weckt sie mehr
+        // (New Balance, Schritt 323: 24 s lang "Figur nicht da oder am Boden", jeder NPC liess den Mitspieler in Ruhe). Darum noch viermal melden, dass er
+        // steht (nach 1, 3, 6 und 10 s) - beim Host ohne Wirkung, wenn die Figur schon steht. Allgemein (G1/G2)
+        static int weckNoch = 0;
+        static long long weckMs = 0;
         const bool down = player->IsUnconscious() != 0;
+        if (down || player->IsDead())
+            weckNoch = 0;
         if (wasDown && !down && !player->IsDead()) {
             json j;
             j["wake"] = 1;
             CoopSendHitResult(j);
+            weckNoch = 4;
+            weckMs = CurrentMs + 1000;
             SwingLog("eigener Held steht wieder auf - an den Host");
+        }
+        else if (weckNoch && CurrentMs >= weckMs) {
+            json j;
+            j["wake"] = 1;
+            CoopSendHitResult(j);
+            weckMs = CurrentMs + (6 - weckNoch) * 1000LL;   // 2, 3, 4 s bis zur naechsten
+            weckNoch--;
         }
         wasDown = down;
     }

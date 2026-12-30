@@ -15,17 +15,17 @@ plugin based on [GothicCoop / Gothic Together](https://gitlab.com/gothiccoop/got
 
 ## Versions
 
-Project version **0.14.0** – for each game/mod the coop version (it only goes up when something changes for that game):
+Project version **0.15.0** – for each game/mod the coop version (it only goes up when something changes for that game):
 
 | Game / mod | Coop version |
 |---|---|
-| Gothic I | u308 |
-| Gothic II | u308 |
-| Othello | u308 |
-| Legend of Ahssun | u308 |
-| The Chronicles of Myrtana: Archolos | u308 |
-| Xeres' Rückkehr | u308 |
-| New Balance | u308 |
+| Gothic I | u309 |
+| Gothic II | u309 |
+| Othello | u309 |
+| Legend of Ahssun | u309 |
+| The Chronicles of Myrtana: Archolos | u309 |
+| Xeres' Rückkehr | u309 |
+| New Balance | u309 |
 
 **Both PCs need the same coop version** – it is compared when connecting. It is shown at the bottom of the main menu
 ("GothicCoop uNN"). Changes per version: [`CHANGELOG.md`](CHANGELOG.md) (German: [`CHANGELOG.de.md`](CHANGELOG.de.md)).
@@ -111,6 +111,8 @@ Project version **0.14.0** – for each game/mod the coop version (it only goes 
   they get it back from the partner – such saves show up in the list with "(at partner)" (u280).
 - **Shared new game:** intro for both, start side by side.
 - **Auto-backup** for both, every 3 minutes if you like.
+- **SaveBoost** (u309, Gothic 2 only): faster saving and loading, a switch under Settings › COOP. It is off at first and takes effect at
+  the next game start. New Balance already has SaveBoost built in; it does not work in Archolos yet.
 
 **Controls**
 - **COOP menu** in the main menu: character, appearance (also "like an NPC") with 3D preview, connecting via IP or **Steam**
@@ -128,10 +130,11 @@ Project version **0.14.0** – for each game/mod the coop version (it only goes 
 
 ## Test status
 
-**Version 0.14.0 (u308):** All seven games and mods in the table were checked in automated test runs, host and client on one PC.
-The full runs took place on 30 Dec 2026 with u308. Afterwards only an internal flag of the co-op chest and some steps of the test tool were
-corrected. In Gothic 1 and Gothic 2, host and client also ran together with exactly the DLLs of this release: connecting, walking,
-drawing a weapon, striking, inventory with co-op chest. This version has not been played by hand on two PCs yet.
+**Version 0.15.0 (u309):** All seven games and mods in the table were checked in automated test runs, host and client on one PC.
+The full runs took place on 30 Dec 2026 with u308. With u309, shorter runs took place in all seven on the same day, without a crash:
+saving and loading together, then comparing the values and the whole inventory of both heroes, fights after a dialogue. SaveBoost was
+switched on in Gothic 2, Xeres and Legend of Ahssun. In Gothic 1 and Gothic 2, host and client also ran together with exactly the DLLs of
+this release. Memory use was measured on a PC with Intel graphics; the figures may differ with other graphics cards. This version has not been played by hand on two PCs yet.
 
 | | Status |
 |---|---|
@@ -167,7 +170,7 @@ Union.
 
 ### With the installer (recommended)
 
-1. Download `Gothic-I-II-Universal-Coop.Setup.u308.exe` from [Releases](../../releases) and start it.
+1. Download `Gothic-I-II-Universal-Coop.Setup.u309.exe` from [Releases](../../releases) and start it.
 2. Choose the **game folder** (the folder containing `system`; Steam and GOG folders are searched). There is no game to choose:
    the installer detects Gothic 1, Othello, Gothic 2 and the mods in the folder (e.g. Legend of Ahssun, Archolos, New Balance) by content and shows which
    are supported. It installs the coop for the engine with the scripts of all variants – if the mod changes later (GothicStarter,
@@ -181,7 +184,7 @@ Without a window: `Setup.exe /still /ordner:"<game folder>" [/spiel:g1|g2|othell
 
 ### With the ZIP
 
-1. Download `Gothic-I-II-Universal-Coop.0.14.0.zip` – one ZIP for all games.
+1. Download `Gothic-I-II-Universal-Coop.0.15.0.zip` – one ZIP for all games.
 2. Copy the contents of **one** of its folders into the game folder (where `system` is) and replace existing files:
    `Gothic 1 + Othello` for Gothic 1 (also with Othello), `Gothic 2 + Mods` for Gothic 2 (also with Legend of Ahssun, Archolos and
    other mods).
@@ -213,7 +216,7 @@ Keys (defaults – all can be changed under Settings › COOP › Coop keys): **
 
 ## Settings
 
-- In the game under **Settings › COOP** (sync, world change together/separate, camera, difficulty, language, mouse in menus, number of backups); stored in
+- In the game under **Settings › COOP** (sync, world change together/separate, camera, difficulty, language, mouse in menus, number of backups, in Gothic 2 also SaveBoost); stored in
   `Gothic.ini`, section `[GOTHICCOOP]`.
 - Basic settings in `system\GothicCoopConfig.json` (name, address, port, keys). **Without this file the coop does not start.**
   Some switches there: `coopSeparateWorlds` (separate worlds), `coopWorldProcessAuto` (start the world process in advance),
@@ -242,6 +245,7 @@ Keys (defaults – all can be changed under Settings › COOP › Coop keys): **
 | No watch window / no 3D preview | Coop renderer and GD3D11 v17.9.7 needed (installer), CPU with AVX2 |
 | Hero cannot move any more / dialogue stuck | Emergency key (Shift+F8) |
 | Chat: "World process off: it needs GD3D11" | Install GD3D11 v17.9.7 (the installer brings it) |
+| Message “Memory almost full” | Save and restart Gothic; from 0.15.0 the coop renderer needs much less memory (installer) |
 | Crash or deviation | Report `system\GothicCoop.log` from both PCs (older runs in `CoopLogs\`) with a description |
 
 ## How it works
@@ -259,7 +263,7 @@ Keys (defaults – all can be changed under Settings › COOP › Coop keys): **
   process is a second Gothic from a linked game folder, on its own Windows desktop.
 - **Saves:** each shared save has an ID, a manifest with checksums and an archive per playthrough (`Saves\coop_archiv\`, from u307 at most 200 saves, adjustable);
   partner copies serve as backup.
-- **Renderer:** GD3D11 v17.9.7 with coop patch (second camera for the watch window, 3D preview, image of the world process) –
+- **Renderer:** GD3D11 v17.9.7 with coop patch (second camera for the watch window, 3D preview, image of the world process, since u309 far less memory) –
   the patches are in [`Renderer/`](Renderer).
 - More, in German: [`docs/MOD-UEBERBLICK.md`](docs/MOD-UEBERBLICK.md) (technical overview), [`docs/COOP-FIXES.md`](docs/COOP-FIXES.md)
   (all fixes with their derivation), [`docs/PLAN-ALLGEMEINES-COOP.md`](docs/PLAN-ALLGEMEINES-COOP.md) (the path from the Othello
@@ -288,7 +292,7 @@ powershell -File Werkzeuge\bau.ps1 -Config "G1 MD Release"  -Copy Bau\Gothic1Coo
 For ZIPs and the installer (`Werkzeuge\makezip_g1.py`, `makezip_g2.py`, from these the universal ZIP with `makezip_universal.py`;
 `installer_bau.py`, test `installer_test.py`) you also need
 in `Bau\eingaben\`: the coop renderers (GD3D11 v17.9.7 with the patches from `Renderer\`: Gothic 1 and Gothic 2 up
-to `coop11.patch`), `steam_api.dll` (Steamworks) and under `Bau\eingaben\Union\` the files of Union 1.0m (checked against their
+to `coop13.patch`), `SaveBoost.dll` (Gothic 2, a separate program, not in this repo), `steam_api.dll` (Steamworks) and under `Bau\eingaben\Union\` the files of Union 1.0m (checked against their
 checksums, see `docs\UNION-DATEIEN.md`); for the installer the release ZIP of GD3D11 v17.9.7. The DLLs per version are in `Bau\uNN\`.
 
 | Folder | Contents |

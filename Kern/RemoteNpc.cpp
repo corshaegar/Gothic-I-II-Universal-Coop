@@ -661,9 +661,11 @@ namespace GOTHIC_ENGINE {
         }
 
         void UpdateWeaponMode(json update) {
+            // u309 (P496): auch ohne Modell merken (der NPC steht weit vom eigenen Helden). Bisher ging "Waffe weg" dann verloren, und er hielt die
+            // Waffe noch, wenn man spaeter hinkam. Pulse setzt sie nach, sobald er wieder ein Modell hat
+            const int wm = update["wm"].get<int>();
+            lastWeaponMode = wm;
             if (hasModel && npc) {
-                auto wm = update["wm"].get<int>();
-                lastWeaponMode = wm;
                 EnsureFigureMunition(wm);   // v108
                 npc->SetWeaponMode2(wm);
 

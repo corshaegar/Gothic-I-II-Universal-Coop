@@ -1,0 +1,56 @@
+From b919e3457a922052bf75688a8bc08c116cdc7333 Mon Sep 17 00:00:00 2001
+From: GothicCoop <corshaegar@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:56:06 +0100
+Subject: [PATCH] coop12: Absturz beim Laden eines Spielstands (Morph-Modelle
+ doppelt geloescht)
+
+GothicAPI::ResetVobs loeschte StaticMeshVisuals im Durchlauf. ~MeshVisualInfo gibt das Morph-Modell frei; war der Renderer der letzte Besitzer,
+rief ~zCVisual OnVisualDeleted, und das loeschte denselben Eintrag noch einmal. Meldung eines Spielers (Archolos, 30.12.2026).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ D3D11Engine/GothicAPI.cpp | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/D3D11Engine/GothicAPI.cpp b/D3D11Engine/GothicAPI.cpp
+index dcc665f..b85ad31 100644
+--- a/D3D11Engine/GothicAPI.cpp
++++ b/D3D11Engine/GothicAPI.cpp
+@@ -775,10 +775,24 @@ void GothicAPI::ResetVobs() {
+     SkeletalVobMap.clear();
+ 
+     // Delete static mesh visuals
+-    for ( auto const& it : StaticMeshVisuals ) {
++    // GothicCoop coop12: ~MeshVisualInfo releases its morph mesh (bows, crossbows). If we were the last owner, the game destroys the mesh at once
++    // and the hook on ~zCVisual calls OnVisualDeleted. That walked VobMap (its visuals are partly deleted here already), deleted this very
++    // MeshVisualInfo again and erased the entry we are standing on - crash while loading a savegame. So take both maps away first.
++    std::unordered_map<zCVob*, VobInfo*> oldVobs;
++    oldVobs.swap( VobMap );
++    std::unordered_map<zCProgMeshProto*, MeshVisualInfo*> oldStaticVisuals;
++    oldStaticVisuals.swap( StaticMeshVisuals );
++    unsigned int lastOwner = 0;
++    for ( auto const& it : oldStaticVisuals ) {
++        if ( it.second && it.second->MorphMeshVisual && *reinterpret_cast<DWORD*>(reinterpret_cast<DWORD>(it.second->MorphMeshVisual) + 0x04) == 1 ) {
++            ++lastOwner;
++        }
+         delete it.second;
+     }
+     StaticMeshVisuals.clear();
++    if ( lastOwner > 0 ) {
++        LogInfo() << "GothicCoop coop12: " << lastOwner << " of " << oldStaticVisuals.size() << " meshes were morph meshes only the renderer still held, deleted safely";
++    }
+ 
+     // Delete skeletal mesh visuals
+     for ( auto const& it : SkeletalMeshVisuals ) {
+@@ -791,7 +805,7 @@ void GothicAPI::ResetVobs() {
+     SkeletalMeshNpcs.clear();
+ 
+     // Delete static mesh vobs
+-    for ( auto const& it : VobMap ) {
++    for ( auto const& it : oldVobs ) {
+         delete it.second;
+     }
+     VobMap.clear();
+-- 
+2.55.0.windows.5
+

@@ -11,14 +11,14 @@ ist automatisch, also auch wenn dann die Gothic erweiterung gewechselt wird"):
                        (Quelle der Skript-Weiche), Config (nur wenn neu), Mod-Vorlage, Steam (App 65540), LIESMICH (makezip_g1)
                        und LIESMICH-Othello
   2 Coop Gothic 2      Gothic2Coop.dll, Skripte g2 nach Autorun und system\\GothicCoop\\Skripte\\g2, Config (nur wenn neu),
-                       Mod-Vorlage, Steam (App 39510), LIESMICH (makezip_g2) und je Mod mit eigenem Profil LIESMICH-<Mod> (makezip_mod)
+                       Mod-Vorlage, SaveBoost (u309), Steam (App 39510), LIESMICH (makezip_g2) und je Mod mit eigenem Profil LIESMICH-<Mod> (makezip_mod)
   3 Othello-Skripte    nur scripts\\othello nach Autorun - kommt nach Teil 1, wenn der Ordner Othello ist
 Dazu die Ressource IDR_MODS (obj\\mods.txt): die Mods mit eigenem Profil aus GothicCoop\\Mods\\CoopModList.h - der Installer zeigt
 sie unter "Unterstuetzte Spiele und Mods" und im Status bei den Mods im Ordner.
-  4 Renderer G1        gd3d11\\g1_avx2-v17.9.7-coop11.dll -> system\\GD3D11\\Bin\\g1_avx2.dll (u299; Pfad aus pfade.RENDERER)
-  5 Renderer G2        gd3d11\\g2a_avx2-v17.9.7-coop11.dll -> system\\GD3D11\\Bin\\g2a_avx2.dll (u299)
+  4 Renderer G1        gd3d11\\g1_avx2-v17.9.7-coop13.dll -> system\\GD3D11\\Bin\\g1_avx2.dll (u309; Pfad aus pfade.RENDERER)
+  5 Renderer G2        gd3d11\\g2a_avx2-v17.9.7-coop13.dll -> system\\GD3D11\\Bin\\g2a_avx2.dll (u309)
   6 GD3D11 v17.9.7     das offizielle Release (ZIP, nur gelesen - nichts daraus wird ausgefuehrt), alles nach system\\
-  7 Lizenzen           GothicCoop-Lizenzen\\ (AGPL, GPL, ENet, json, Hinweise, GD3D11-Patches coop6-coop11)
+  7 Lizenzen           GothicCoop-Lizenzen\\ (AGPL, GPL, ENet, json, Hinweise, GD3D11-Patches coop6-coop13)
   8 Union 1.0m         u62: die sieben Dateien von Union (UNION_FILES, docs\\UNION-DATEIEN.md) aus einem Spielordner mit Union
                        (Vorgabe: Union Vorlage\\Gothic II, sonst Gothic II) - der Installer schreibt sie, wenn bei Gothic 1/2
                        Union fehlt (Othello bringt Union selbst mit). Bis u61: Union_1.0m_26.06.2022.exe, gestartet vom Installer
@@ -180,6 +180,9 @@ def main():
             entries.append((comp, 0, arc, src(s)))
         entries.append((comp, F_KEEP, 'system/GothicCoopConfig.json', src(os.path.join(pfade.SKRIPTE[engine], 'GothicCoopConfig.json'))))
         entries.append((comp, 0, 'system/GothicCoopMod.vorlage.json', src(os.path.join(pfade.SKRIPTE[engine], 'GothicCoopMod.vorlage.json'))))
+        if engine == 'g2':   # u309 (P495): SaveBoost, eine geaenderte ini bleibt
+            for arc, s in pfade.SAVEBOOST:
+                entries.append((comp, F_KEEP if arc.endswith('.ini') else 0, arc, src(s)))
         entries.append((comp, 0, 'system/steam_api.dll', src(pfade.STEAM_API)))
         entries.append((comp, 0, 'system/steam_appid.txt', src(appid)))
         for name, data in readmes:
@@ -261,7 +264,7 @@ def main():
     os.makedirs(OBJ, exist_ok=True)
     payload = os.path.join(OBJ, 'payload.bin')
     open(payload, 'wb').write(head.getvalue() + blob.getvalue())
-    names = {1: 'Coop Gothic 1', 2: 'Coop Gothic 2', 3: 'Othello-Skripte', 4: 'Renderer G1 coop11', 5: 'Renderer G2 coop11',
+    names = {1: 'Coop Gothic 1', 2: 'Coop Gothic 2', 3: 'Othello-Skripte', 4: 'Renderer G1 coop13', 5: 'Renderer G2 coop13',
              6: 'GD3D11 ' + a.gd3d11_ver, 7: 'Lizenzen', 8: 'Union 1.0m', 9: 'DXVK 3.1.1 (u274)'}
     for comp in sorted(per):
         n, r, p = per[comp]

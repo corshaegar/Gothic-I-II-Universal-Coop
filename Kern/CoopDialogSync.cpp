@@ -2216,6 +2216,7 @@ namespace GOTHIC_ENGINE {
     // wusste von nichts - die NPC-Figur blieb nach dem Dialog stehen. Einmal je NPC und Dialog an den Host melden; er fuehrt den Angriff
     // nach der Freigabe des NPCs aus (DialogAttackPulse)
     void CoopDialogAttackReport(oCNpc* npc, const char* state) {
+        if (CoopKampfMeldungAus) return;   // u309: Gegenprobe - keine Meldung an den Host (P382)
         if (!ClientThread || ServerThread || !npc || !state || !DialogSyncAktiv())
             return;
         const std::string n = DialogNpcName(npc);
@@ -2301,7 +2302,7 @@ namespace GOTHIC_ENGINE {
             if (npc->IsHuman())
                 npc->SetTmpAttitude(NPC_ATT_HOSTILE);
             npc->SetEnemy(fig);
-            npc->state.StartAIState(zSTRING(npc->IsHuman() ? "ZS_ATTACK" : "ZS_MM_ATTACK"), FALSE, 0, 0.f, FALSE);
+            CoopStartGegen(npc, npc->IsHuman() ? "ZS_ATTACK" : "ZS_MM_ATTACK", fig);   // u309 (P490)
             DialogLog("%s greift nach dem Dialog %s an (P382)", n.c_str(), by.c_str());
         }
     }

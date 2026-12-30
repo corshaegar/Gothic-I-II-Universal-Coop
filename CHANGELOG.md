@@ -7,6 +7,23 @@ At the very bottom you will find the history before the first release: the Othel
 (github.com/corshaegar/Othello-Coop) and the unreleased versions u1–u61 that became 0.2.0. This way, every change since the very
 first version is recorded here.
 
+## 0.15.0 – Memory use cut by up to half, no crash when loading, SaveBoost, dialogues that lead to a fight (Gothic I u309, Gothic II u309, Othello u309, Legend of Ahssun u309, Archolos u309, Xeres' Rückkehr u309, New Balance u309)
+
+Unless noted otherwise, all changes apply to every game.
+
+**New**
+
+- **Much less memory** (u309): With the coop, Gothic now needs far less memory. On the test PC it takes 1.6 instead of 3.1 GB in Archolos after loading, 1.2 instead of 2.1 GB in Gothic II, 2.0 instead of 3.3 GB in New Balance and 1.0 instead of 1.5 GB in Gothic I. Gothic cannot use more than 4 GB. Until now, some memory was also lost with every loaded save, about 55 MB in Archolos. That is fixed, so the message “Memory almost full” should hardly ever appear any more. The picture stays the same. The installer comes with the new version of the renderer (coop13).
+- **SaveBoost** (u309, Gothic II): There is a new switch for faster saving and loading under Settings > COOP. It is off at first and takes effect at the next game start. New Balance already has SaveBoost built in. It does not work in Archolos yet; the switch has no effect there.
+
+**Fixes**
+
+- **Crash when loading in a running game** (u309): Loading a save in the middle of a game, or changing the world, could crash the game (“access violation” in `g2a_avx2.dll` or `g1_avx2.dll`). The renderer GD3D11 deleted a model twice, for example a bow that had been picked up. The original GD3D11 has this bug as well.
+- **Attack in the middle of a dialogue** (u309): If someone attacked the partner while the dialogue was still running, the host did not notice, and the opponent ignored the partner. Now the fight starts on both PCs.
+- **Defeated opponent stayed down** (u309): When an opponent defeated by the partner got up again, on the host he sometimes stayed unconscious and afterwards talked as if he had been defeated. Now he gets up on both PCs.
+- **Opponent ran away instead of attacking** (u309): When someone wanted to fight after a dialogue with the partner, in New Balance he sometimes ran away from them. This affected citizens, farmers and sect members. Now he attacks, just as he does with the host.
+- **Opponent still held his weapon** (u309): If someone put his weapon away after a fight while the partner was far off, he still stood there with it drawn when the partner came back. Now it matches on both PCs.
+
 ## 0.14.0 – Less disk space for backups, mouse in menus optional, diary in your language, dialogues with a cutscene, the partner's potions and bonuses (Gothic I u308, Gothic II u308, Othello u308, Legend of Ahssun u308, Archolos u308, Xeres' Rückkehr u308, New Balance u308)
 
 Unless noted otherwise, all changes apply to every game.

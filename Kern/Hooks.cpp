@@ -979,8 +979,12 @@ namespace GOTHIC_ENGINE {
         // u29 (P65): nicht, wenn der Host in einer anderen Welt ist (CoopClientAlone - dann fuehrt der Client seine NPCs selbst)
         // u46 (P87): ebenso im Weltprozess, solange er die Welt eines Mitspielers spiegelt (CoopWpMirroring)
         if (!allowed && ((ClientThread && !ServerThread && !CoopClientAlone()) || CoopWpMirroring()) && !IsCoopPaused && !WorldEditMode && !IsLoadingLevel && !isRtnState && index >= 0 &&
-            npc && npc != player && !PlayerNpcs.count(npc) && !npc->IsDead() && parser && NpcToUniqueNameList.count(npc) &&
-            !IsPlayerTalkingWithNpc(npc) && !CoopNpcInDialogWithPlayer(npc) && !CoopLeadIsMine(npc)) {
+            npc && npc != player && !PlayerNpcs.count(npc) && !npc->IsDead() && parser && NpcToUniqueNameList.count(npc) && !CoopLeadIsMine(npc)) {
+            // u309 (P493): Meldung eines Archolos-Spielers, 29.12.: "Client can't start dialogue that would start Combat with NPCs". Begann der Kampf,
+            // waehrend das Gespraech hier noch lief (Archolos BAU_703_MARTHA, Schritt 321), war diese Sperre aus: Der NPC kaempfte nur hier, der Host
+            // wusste 150 s lang nichts davon, und der Zustandswechsel loeschte das Gespraechsende aus der Befehlsliste. Im eigenen Gespraech bleibt der
+            // NPC weiter frei (dort steuern ihn die Skripte hier), nur den Angriff auf den eigenen Helden meldet GT jetzt auch dann dem Host.
+            const bool gespraech = IsPlayerTalkingWithNpc(npc) || CoopNpcInDialogWithPlayer(npc);
             zCPar_Symbol* sym = parser->GetSymbol(index);
             const char* name = sym ? sym->name.ToChar() : NULL;
             // Begleiter und Beschwoerungen (AIV_PARTYMEMBER / AIV_MM_PARTYMEMBER) kaempfen weiter selbst
@@ -999,7 +1003,7 @@ namespace GOTHIC_ENGINE {
             const bool byHero = player && (other == player || npc->enemy == player);
             const bool kampf = name && CoopClientCombatStateName(name);
             const bool reaktion = name && !kampf && byHero && !CoopWpMirroring() && CoopLeadWantStateName(name);   // u293 (P390): Raum, Wecken, Dieb - bisher hier nicht gesperrt
-            if (name && !party && (kampf || reaktion)) {
+            if (name && !party && (gespraech ? byHero && CoopClientAttackStateName(name) : kampf || reaktion)) {
                 // u179 (P182): feindlich zum eigenen Helden nur, wenn er der Ausloeser ist. Bis u178 jede gesperrte Reaktion - auch
                 // ZS_ASSESSMURDER/ZS_WATCHFIGHT, die ein anderer ausloeste (Mord der Figur des Hosts, fremder Kampf); die Wache war
                 // dann nur hier feindlich, beim Host ruhig (Liste 6w, G1-Aufnahme b264: GRD_275_BRUECKENWACHE). OTHER/VICTIM setzt
@@ -1013,7 +1017,8 @@ namespace GOTHIC_ENGINE {
                     npc->SetTmpAttitude(NPC_ATT_HOSTILE);
                     CoopDialogAttackReport(npc, name);   // u291 (P382): nach einem Dialog dem Host melden, damit er den NPC angreifen laesst
                 }
-                const bool will = byHero && !CoopWpMirroring() && CoopLeadWantStateName(name);
+                // u309 (P493): im Gespraech nicht um den NPC bitten - der Host laesst ihn nach der Freigabe selbst angreifen (P382) und gibt ihn dann ab
+                const bool will = byHero && !gespraech && !CoopWpMirroring() && CoopLeadWantStateName(name);
                 if (will)
                     CoopLeadWant(npc, name);   // u293 (P390): Host um den NPC bitten - der Client fuehrt ihn dann selbst
                 static CoopDiagBudget budget = { 0, 0 };

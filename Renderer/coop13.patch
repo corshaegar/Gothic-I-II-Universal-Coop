@@ -1,0 +1,508 @@
+From: GothicCoop <corshaegar@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:00:00 +0100
+Subject: [PATCH] coop13: about 40 percent less memory, and none lost with every
+ loaded savegame
+
+- The vertex list of every world mesh kept the capacity of the unindexed triangles (300 MB instead of 80 in Archolos). Swapped and trimmed.
+- Vertex and index buffers are created when a mesh is drawn for the first time. The buffers of the world sections and the wrapped copy of every
+  visual were never drawn at all. The constant buffer of a vob is created when it is bound.
+- Shadow cubemaps of point lights are created when the light becomes visible.
+- WorldMeshCollectPolyRange lost every empty mesh (about 55 per light and loaded savegame) and every mesh whose material occurs in more than one
+  section.
+- New threads get 1 MB of stack, the default of Windows, instead of the 8 MB from Gothic's executable; the unused rendering thread pool is gone.
+- ResetWorld deletes the vobs before the sections, a vob could be deleted twice.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ D3D11Engine/D3D11GraphicsEngine.cpp |   4 +-
+ D3D11Engine/D3D11VertexBuffer.h     |  11 ++++
+ D3D11Engine/D3D11Vertexbuffer.cpp   |  21 +++++++
+ D3D11Engine/DLLMain.cpp             |  24 ++++++++
+ D3D11Engine/Engine.cpp              |   9 ++-
+ D3D11Engine/GothicAPI.cpp           |  21 +++----
+ D3D11Engine/WorldConverter.cpp      | 112 +++++++++++++-----------------------
+ D3D11Engine/WorldObjects.cpp        |  13 ++++-
+ D3D11Engine/WorldObjects.h          |   6 +-
+ 9 files changed, 129 insertions(+), 92 deletions(-)
+
+diff --git a/D3D11Engine/D3D11GraphicsEngine.cpp b/D3D11Engine/D3D11GraphicsEngine.cpp
+index eb812ec..3b9a6f1 100644
+--- a/D3D11Engine/D3D11GraphicsEngine.cpp
++++ b/D3D11Engine/D3D11GraphicsEngine.cpp
+@@ -4714,7 +4714,7 @@ void XM_CALLCONV D3D11GraphicsEngine::DrawWorldAround(
+         std::list<VobInfo*>& rl = renderedVobs != nullptr ? *renderedVobs : rndVob;
+         for ( auto const& vobInfo : rl ) {
+             // Bind per-instance buffer
+-            vobInfo->VobConstantBuffer->BindToVertexShader( 1 );
++            vobInfo->GetVobConstantBuffer()->BindToVertexShader( 1 );
+ 
+             // Draw the vob
+             for ( auto const& materialMesh : vobInfo->VisualInfo->Meshes ) {
+@@ -5028,7 +5028,7 @@ void XM_CALLCONV D3D11GraphicsEngine::DrawWorldAround_Layered(
+         std::list<VobInfo*>& rl = renderedVobs != nullptr ? *renderedVobs : rndVob;
+         for ( auto const& vobInfo : rl ) {
+             // Bind per-instance buffer
+-            vobInfo->VobConstantBuffer->BindToVertexShader( 1 );
++            vobInfo->GetVobConstantBuffer()->BindToVertexShader( 1 );
+ 
+             // Draw the vob
+             for ( auto const& materialMesh : vobInfo->VisualInfo->Meshes ) {
+diff --git a/D3D11Engine/D3D11VertexBuffer.h b/D3D11Engine/D3D11VertexBuffer.h
+index 3fea959..1a74256 100644
+--- a/D3D11Engine/D3D11VertexBuffer.h
++++ b/D3D11Engine/D3D11VertexBuffer.h
+@@ -48,6 +48,11 @@ public:
+     /** Creates the vertexbuffer with the given arguments */
+     XRESULT Init( void* initData, unsigned int sizeInBytes, EBindFlags EBindFlags = B_VERTEXBUFFER, EUsageFlags usage = EUsageFlags::U_DEFAULT, ECPUAccessFlags cpuAccess = ECPUAccessFlags::CA_NONE, const std::string& fileName = "", unsigned int structuredByteSize = 0 );
+ 
++    /** GothicCoop coop13: only remembers the data, the D3D11 buffer is created with the first GetVertexBuffer(). The data has to stay valid and
++        unchanged as long as this object lives (MeshInfo::Vertices/Indices). Every D3D11 buffer costs about 7 KB of the 32 bit address space
++        (driver and runtime), and most meshes of a big world are never drawn */
++    XRESULT InitLazy( const void* initData, unsigned int sizeInBytes, EBindFlags bindFlags );
++
+     /** Updates the vertexbuffer with the given data */
+     XRESULT UpdateBuffer( void* data, UINT size = 0 );
+ 
+@@ -85,6 +90,12 @@ private:
+     /** UAV for unordered access */
+     Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> UnorderedAccessView;
+ 
++    /** GothicCoop coop13: creates the buffer InitLazy() described */
++    void CreateLazy();
++
++    const void* volatile LazyData = nullptr;
++    EBindFlags LazyBindFlags = B_VERTEXBUFFER;
++
+     /** Size of the buffer in bytes */
+     unsigned int SizeInBytes;
+ };
+diff --git a/D3D11Engine/D3D11Vertexbuffer.cpp b/D3D11Engine/D3D11Vertexbuffer.cpp
+index 8764467..867d4df 100644
+--- a/D3D11Engine/D3D11Vertexbuffer.cpp
++++ b/D3D11Engine/D3D11Vertexbuffer.cpp
+@@ -133,8 +133,29 @@ XRESULT D3D11VertexBuffer::Unmap() {
+     return XR_SUCCESS;
+ }
+ 
++/** GothicCoop coop13: only remembers the data, see header */
++XRESULT D3D11VertexBuffer::InitLazy( const void* initData, unsigned int sizeInBytes, EBindFlags bindFlags ) {
++    SizeInBytes = sizeInBytes;
++    LazyBindFlags = bindFlags;
++    LazyData = sizeInBytes ? initData : nullptr;
++    return XR_SUCCESS;
++}
++
++void D3D11VertexBuffer::CreateLazy() {
++    static SRWLOCK lock = SRWLOCK_INIT;
++    AcquireSRWLockExclusive( &lock );
++    if ( const void* data = LazyData ) {
++        Init( const_cast<void*>(data), SizeInBytes, LazyBindFlags, EUsageFlags::U_IMMUTABLE );
++        LazyData = nullptr; // Last, other threads may look at it without the lock
++    }
++    ReleaseSRWLockExclusive( &lock );
++}
++
+ /** Returns the D3D11-Buffer object */
+ Microsoft::WRL::ComPtr <ID3D11Buffer>& D3D11VertexBuffer::GetVertexBuffer() {
++    if ( LazyData ) {
++        CreateLazy();
++    }
+     return VertexBuffer;
+ }
+ 
+diff --git a/D3D11Engine/DLLMain.cpp b/D3D11Engine/DLLMain.cpp
+index 97d98ce..129188d 100644
+--- a/D3D11Engine/DLLMain.cpp
++++ b/D3D11Engine/DLLMain.cpp
+@@ -489,6 +489,29 @@ int WINAPI hooked_WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR l
+     exit( -1 );
+ }
+ 
++/** GothicCoop coop13: Gothic's executables ask for 8 MB of stack for every thread that starts without a size of its own. With about 90 threads
++    (this DLL, graphics driver, sound, network) that is more than 700 MB of the 32 bit address space, reserved and never used. Windows reads the
++    size from the header in memory for every new thread, so put 1 MB there, the default of Windows (measured: no thread but the main one uses
++    more than 0.1 MB). The main thread already has its stack, the file on disk is not touched. */
++static void ReduceThreadStackReserve() {
++    BYTE* codeBase = reinterpret_cast<BYTE*>(GetModuleHandleA( nullptr ));
++    PIMAGE_DOS_HEADER dosHeader = reinterpret_cast<PIMAGE_DOS_HEADER>(codeBase);
++    if ( !codeBase || dosHeader->e_magic != IMAGE_DOS_SIGNATURE )
++        return;
++    PIMAGE_NT_HEADERS ntHeader = reinterpret_cast<PIMAGE_NT_HEADERS>(codeBase + dosHeader->e_lfanew);
++    if ( ntHeader->Signature != IMAGE_NT_SIGNATURE || ntHeader->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC )
++        return;
++    DWORD* reserve = &ntHeader->OptionalHeader.SizeOfStackReserve;
++    const DWORD wanted = 1u << 20;
++    DWORD oldProtect = 0;
++    if ( *reserve > wanted && VirtualProtect( reserve, sizeof( DWORD ), PAGE_READWRITE, &oldProtect ) ) {
++        const DWORD before = *reserve;
++        *reserve = wanted;
++        VirtualProtect( reserve, sizeof( DWORD ), oldProtect, &oldProtect );
++        LogInfo() << "GothicCoop coop13: stack of new threads " << (before >> 10) << " KB -> " << (wanted >> 10) << " KB";
++    }
++}
++
+ BOOL WINAPI DllMain( HINSTANCE hInst, DWORD reason, LPVOID ) {
+     if ( DetourIsHelperProcess() ) {
+         return TRUE;
+@@ -515,6 +538,7 @@ BOOL WINAPI DllMain( HINSTANCE hInst, DWORD reason, LPVOID ) {
+         if ( !Engine::PassThrough ) {
+             Log::Clear();
+             LogInfo() << "Starting DDRAW Proxy DLL.";
++            ReduceThreadStackReserve();
+ 
+             HRESULT hr = CoInitializeEx( NULL, COINIT_APARTMENTTHREADED );
+             if ( hr == RPC_E_CHANGED_MODE ) {
+diff --git a/D3D11Engine/Engine.cpp b/D3D11Engine/Engine.cpp
+index 5c4af7e..369ece8 100644
+--- a/D3D11Engine/Engine.cpp
++++ b/D3D11Engine/Engine.cpp
+@@ -11,10 +11,13 @@
+ 
+ namespace Engine {
+ 
++    /** GothicCoop coop13: the pool only creates the resources of point lights, two threads are plenty */
++    const size_t WORKER_THREADS = 2;
++
+     /** Refresh worker threadpool */
+     void RefreshWorkerThreadpool() {
+         delete WorkerThreadPool;
+-        WorkerThreadPool = new ThreadPool;
++        WorkerThreadPool = new ThreadPool( WORKER_THREADS );
+     }
+ 
+     /** Creates main graphics engine */
+@@ -36,8 +39,8 @@ namespace Engine {
+         AntTweakBar = new D3D11AntTweakBar;
+ 
+         // Create threadpool
+-        RenderingThreadPool = new ThreadPool;
+-        WorkerThreadPool = new ThreadPool;
++        // GothicCoop coop13: nothing ever used RenderingThreadPool, it only cost one stack for every second core
++        WorkerThreadPool = new ThreadPool( WORKER_THREADS );
+     }
+ 
+     /** Creates the Global GAPI-Object */
+diff --git a/D3D11Engine/GothicAPI.cpp b/D3D11Engine/GothicAPI.cpp
+index b85ad31..1127ca0 100644
+--- a/D3D11Engine/GothicAPI.cpp
++++ b/D3D11Engine/GothicAPI.cpp
+@@ -725,10 +725,11 @@ void GothicAPI::RemoveVegetationBox( GVegetationBox* box ) {
+ 
+ /** Resets the object, like at level load */
+ void GothicAPI::ResetWorld() {
+-    WorldSections.clear();
+-
++    // GothicCoop coop13: vobs first. ~WorldMeshSectionInfo deletes the vobs still in its list, after that ResetVobs would delete them again
+     ResetVobs();
+ 
++    WorldSections.clear();
++
+     SAFE_DELETE( WrappedWorldMesh );
+ 
+     // Clear inventory too?
+@@ -2115,8 +2116,7 @@ void GothicAPI::OnAddVob( zCVob* vob, zCWorld* world ) {
+                 vi->VobSection = &WorldSections[section.x][section.y];
+                 vi->VobSection->Vobs.push_back( vi );
+ 
+-                // Create this constantbuffer only for non-inventory vobs because it would be recreated for each vob every frame
+-                Engine::GraphicsEngine->CreateConstantBuffer( &vi->VobConstantBuffer, nullptr, sizeof( VS_ExConstantBuffer_PerInstance ) );
++                // GothicCoop coop13: the constantbuffer itself is created by GetVobConstantBuffer(), here only matrix, position and color
+                 vi->UpdateVobConstantBuffer();
+ 
+                 if ( !BspLeafVobLists.empty() ) { // Check if this is the initial loading
+@@ -3104,7 +3104,7 @@ void GothicAPI::DrawTransparencyVobs() {
+         } else if ( TransVobInfo.normalVob ) {
+             g->SetActiveVertexShader( "VS_Ex" );
+             g->SetupVS_ExMeshDrawCall();
+-            TransVobInfo.normalVob->VobConstantBuffer->BindToVertexShader( 1 );
++            TransVobInfo.normalVob->GetVobConstantBuffer()->BindToVertexShader( 1 );
+ 
+             // We need to do Z-prepass first
+             g->UnbindActivePS();
+@@ -4046,7 +4046,7 @@ void GothicAPI::CollectVisibleVobs( std::vector<VobInfo*>& vobs, std::vector<Vob
+                         || (dist < vobOutdoorDist)) ) {
+ #ifdef BUILD_GOTHIC_1_08k
+                 // TODO: This is sometimes nullptr, suggesting that the Vob is invalid. Why does this happen?
+-                if ( !it->VobConstantBuffer ) {
++                if ( !it->VobSection ) { // GothicCoop coop13: was VobConstantBuffer, both were set together
+                     removeList.push_back( it );
+                     continue;
+                 }
+@@ -4559,13 +4559,8 @@ void GothicAPI::BuildBspVobMapCacheHelper( zCBspBase* base ) {
+                 vi->Vob = vob;
+                 VobLightMap[vob] = vi;
+ 
+-                float minDynamicUpdateLightRange = Engine::GAPI->GetRendererState().RendererSettings.MinLightShadowUpdateRange;
+-                if ( RendererState.RendererSettings.EnablePointlightShadows >= GothicRendererSettings::PLS_STATIC_ONLY
+-                    && vi->Vob->GetLightRange() > minDynamicUpdateLightRange ) {
+-                    // Create shadowcubemap, if wanted
+-                    Engine::GraphicsEngine->CreateShadowedPointLight( &vi->LightShadowBuffers, vi );
+-                }
+-
++                // GothicCoop coop13: here every light of the world got its shadow cubemap (texture, eight views, two buffers and its own piece of the
++                // world mesh), thousands of them in a big world. RenderShadowmaps creates it the same way as soon as the light is visible
+                 if ( vob->IsIndoorVob() ) {
+                     vi->IsIndoorVob = true;
+                 }
+diff --git a/D3D11Engine/WorldConverter.cpp b/D3D11Engine/WorldConverter.cpp
+index e67657e..c2ace09 100644
+--- a/D3D11Engine/WorldConverter.cpp
++++ b/D3D11Engine/WorldConverter.cpp
+@@ -53,8 +53,12 @@ void WorldConverter::WorldMeshCollectPolyRange( const float3& position, float ra
+ 
+                     // Create new mesh-part for alphatested surfaces
+                     if ( it.first.Texture && it.first.Texture->HasAlphaChannel() ) {
+-                        m = new WorldMeshInfo;
+-                        outMeshes[it.first] = m;
++                        // GothicCoop coop13: the same material can come from more than one section. The second one replaced the first, which was
++                        // lost (memory and shadow), so go on filling the mesh that is already there
++                        WorldMeshInfo*& known = outMeshes[it.first];
++                        if ( !known )
++                            known = new WorldMeshInfo;
++                        m = known;
+                     } else {
+                         // Just use the same mesh for opaque surfaces
+                         m = opaqueMesh;
+@@ -79,6 +83,8 @@ void WorldConverter::WorldMeshCollectPolyRange( const float3& position, float ra
+     // Index all meshes
+     for ( auto it = outMeshes.begin(); it != outMeshes.end();) {
+         if ( it->second->Vertices.empty() ) {
++            // GothicCoop coop13: most meshes end here. They were never deleted - about 55 for every light and every loaded savegame
++            delete it->second;
+             it = outMeshes.erase( it );
+             continue;
+         }
+@@ -87,16 +93,19 @@ void WorldConverter::WorldMeshCollectPolyRange( const float3& position, float ra
+         std::vector<ExVertexStruct> vertices;
+         IndexVertices( &it->second->Vertices[0], it->second->Vertices.size(), vertices, indices );
+ 
+-        it->second->Vertices = vertices;
+-        it->second->Indices = indices;
++        // GothicCoop coop13: swap, see LoadWorldMeshFromFile
++        vertices.shrink_to_fit();
++        indices.shrink_to_fit();
++        it->second->Vertices.swap( vertices );
++        it->second->Indices.swap( indices );
+ 
+         // Create the buffers
+         Engine::GraphicsEngine->CreateVertexBuffer( &it->second->MeshVertexBuffer );
+         Engine::GraphicsEngine->CreateVertexBuffer( &it->second->MeshIndexBuffer );
+ 
+         // Init and fill them
+-        it->second->MeshVertexBuffer->Init( &it->second->Vertices[0], it->second->Vertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
+-        it->second->MeshIndexBuffer->Init( &it->second->Indices[0], it->second->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
++        it->second->MeshVertexBuffer->InitLazy( &it->second->Vertices[0], it->second->Vertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER );
++        it->second->MeshIndexBuffer->InitLazy( &it->second->Indices[0], it->second->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER );
+ 
+         ++it;
+     }
+@@ -245,8 +254,12 @@ XRESULT WorldConverter::LoadWorldMeshFromFile( const std::string& file, std::map
+                 std::vector<VERTEX_INDEX> indices;
+                 IndexVertices( &it.second->Vertices[0], it.second->Vertices.size(), indexedVertices, indices );
+ 
+-                it.second->Vertices = indexedVertices;
+-                it.second->Indices = indices;
++                // GothicCoop coop13: copying kept the memory of the unindexed list (three vertices for every triangle, grown by halves) for as long
++                // as the world was loaded - 300 MB instead of 80 in Archolos. Swap the lists and give the rest back
++                indexedVertices.shrink_to_fit();
++                indices.shrink_to_fit();
++                it.second->Vertices.swap( indexedVertices );
++                it.second->Indices.swap( indices );
+ 
+                 // Create the buffers
+                 Engine::GraphicsEngine->CreateVertexBuffer( &it.second->MeshVertexBuffer );
+@@ -267,8 +280,8 @@ XRESULT WorldConverter::LoadWorldMeshFromFile( const std::string& file, std::map
+                     sizeof( ExVertexStruct ) );
+ 
+                 // Init and fill them
+-                it.second->MeshVertexBuffer->Init( &it.second->Vertices[0], it.second->Vertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
+-                it.second->MeshIndexBuffer->Init( &it.second->Indices[0], it.second->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
++                it.second->MeshVertexBuffer->InitLazy( &it.second->Vertices[0], it.second->Vertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER );
++                it.second->MeshIndexBuffer->InitLazy( &it.second->Indices[0], it.second->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER );
+ 
+                 // Remember them, to wrap then up later
+                 vertexBuffers.emplace_back( &it.second->Vertices );
+@@ -520,8 +533,11 @@ HRESULT WorldConverter::ConvertWorldMesh( zCPolygon** polys, unsigned int numPol
+                 std::vector<VERTEX_INDEX> indices;
+                 IndexVertices( &it.second->Vertices[0], it.second->Vertices.size(), indexedVertices, indices );
+ 
+-                it.second->Vertices = indexedVertices;
+-                it.second->Indices = indices;
++                // GothicCoop coop13: swap, see LoadWorldMeshFromFile
++                indexedVertices.shrink_to_fit();
++                indices.shrink_to_fit();
++                it.second->Vertices.swap( indexedVertices );
++                it.second->Indices.swap( indices );
+ 
+                 // Create the buffers
+                 Engine::GraphicsEngine->CreateVertexBuffer( &it.second->MeshVertexBuffer );
+@@ -545,8 +561,8 @@ HRESULT WorldConverter::ConvertWorldMesh( zCPolygon** polys, unsigned int numPol
+                     sizeof( ExVertexStruct ) );
+ 
+                 // Init and fill them
+-                it.second->MeshVertexBuffer->Init( &it.second->Vertices[0], it.second->Vertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
+-                it.second->MeshIndexBuffer->Init( &it.second->Indices[0], it.second->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
++                it.second->MeshVertexBuffer->InitLazy( &it.second->Vertices[0], it.second->Vertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER );
++                it.second->MeshIndexBuffer->InitLazy( &it.second->Indices[0], it.second->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER );
+ 
+                 // Remember them, to wrap then up later
+                 vertexBuffers.emplace_back( &it.second->Vertices );
+@@ -881,8 +897,8 @@ void WorldConverter::ExtractSkeletalMeshFromVob( zCModel* model, SkeletalMeshVis
+             Engine::GraphicsEngine->CreateVertexBuffer( &mi->MeshIndexBuffer );
+ 
+             // Init and fill it
+-            mi->MeshVertexBuffer->Init( &mi->Vertices[0], mi->Vertices.size() * sizeof( ExSkelVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
+-            mi->MeshIndexBuffer->Init( &mi->Indices[0], mi->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
++            mi->MeshVertexBuffer->InitLazy( &mi->Vertices[0], mi->Vertices.size() * sizeof( ExSkelVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER );
++            mi->MeshIndexBuffer->InitLazy( &mi->Indices[0], mi->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER );
+ 
+             MeshInfo* bmi = new MeshInfo;
+             bmi->Indices = indices;
+@@ -891,8 +907,8 @@ void WorldConverter::ExtractSkeletalMeshFromVob( zCModel* model, SkeletalMeshVis
+             Engine::GraphicsEngine->CreateVertexBuffer( &bmi->MeshVertexBuffer );
+             Engine::GraphicsEngine->CreateVertexBuffer( &bmi->MeshIndexBuffer );
+ 
+-            bmi->MeshVertexBuffer->Init( &bmi->Vertices[0], bmi->Vertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
+-            bmi->MeshIndexBuffer->Init( &bmi->Indices[0], bmi->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
++            bmi->MeshVertexBuffer->InitLazy( &bmi->Vertices[0], bmi->Vertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER );
++            bmi->MeshIndexBuffer->InitLazy( &bmi->Indices[0], bmi->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER );
+ 
+             Engine::GAPI->GetRendererState().RendererInfo.SkeletalVerticesDataSize += mi->Vertices.size() * sizeof( ExVertexStruct );
+             Engine::GAPI->GetRendererState().RendererInfo.SkeletalVerticesDataSize += mi->Indices.size() * sizeof( VERTEX_INDEX );
+@@ -1005,8 +1021,8 @@ void WorldConverter::ExtractProgMeshProtoFromModel( zCModel* model, MeshVisualIn
+                 sizeof( ExVertexStruct ) );
+ 
+             // Init and fill it
+-            mi->MeshVertexBuffer->Init( &mi->Vertices[0], mi->Vertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
+-            mi->MeshIndexBuffer->Init( &mi->Indices[0], mi->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
++            mi->MeshVertexBuffer->InitLazy( &mi->Vertices[0], mi->Vertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER );
++            mi->MeshIndexBuffer->InitLazy( &mi->Indices[0], mi->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER );
+ 
+             Engine::GAPI->GetRendererState().RendererInfo.VOBVerticesDataSize += mi->Vertices.size() * sizeof( ExVertexStruct );
+             Engine::GAPI->GetRendererState().RendererInfo.VOBVerticesDataSize += mi->Indices.size() * sizeof( VERTEX_INDEX );
+@@ -1027,30 +1043,7 @@ void WorldConverter::ExtractProgMeshProtoFromModel( zCModel* model, MeshVisualIn
+         }
+     }
+ 
+-    std::vector<ExVertexStruct> wrappedVertices;
+-    std::vector<unsigned int> wrappedIndices;
+-    std::vector<unsigned int> offsets;
+-
+-    if ( !vertexBuffers.empty() ) {
+-        // Calculate fat vertexbuffer
+-        WorldConverter::WrapVertexBuffers( vertexBuffers, indexBuffers, wrappedVertices, wrappedIndices, offsets );
+-
+-        // Propergate the offsets
+-        int i = 0;
+-        for ( auto const& it : meshInfos ) {
+-            it->BaseIndexLocation = offsets[i++];
+-        }
+-
+-        MeshInfo* wmi = new MeshInfo;
+-        Engine::GraphicsEngine->CreateVertexBuffer( &wmi->MeshVertexBuffer );
+-        Engine::GraphicsEngine->CreateVertexBuffer( &wmi->MeshIndexBuffer );
+-
+-        // Init and fill them
+-        wmi->MeshVertexBuffer->Init( &wrappedVertices[0], wrappedVertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
+-        wmi->MeshIndexBuffer->Init( &wrappedIndices[0], wrappedIndices.size() * sizeof( unsigned int ), D3D11VertexBuffer::B_INDEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
+-
+-        meshInfo->FullMesh = wmi;
+-    }
++    // GothicCoop coop13: the wrapped copy of the whole visual (FullMesh, two more buffers) was never drawn, it is not created anymore
+ 
+     meshInfo->BBox.Min = bbmin;
+     meshInfo->BBox.Max = bbmax;
+@@ -1281,9 +1274,9 @@ void WorldConverter::Extract3DSMeshFromVisual2( zCProgMeshProto* visual, MeshVis
+                 sizeof( ExVertexStruct ) );
+ 
+             // Init and fill it
+-            mi->MeshVertexBuffer->Init( &mi->Vertices[0], mi->Vertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
++            mi->MeshVertexBuffer->InitLazy( &mi->Vertices[0], mi->Vertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER );
+         }
+-        mi->MeshIndexBuffer->Init( &mi->Indices[0], mi->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
++        mi->MeshIndexBuffer->InitLazy( &mi->Indices[0], mi->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER );
+ 
+         Engine::GAPI->GetRendererState().RendererInfo.VOBVerticesDataSize += mi->Vertices.size() * sizeof( ExVertexStruct );
+         Engine::GAPI->GetRendererState().RendererInfo.VOBVerticesDataSize += mi->Indices.size() * sizeof( VERTEX_INDEX );
+@@ -1303,32 +1296,7 @@ void WorldConverter::Extract3DSMeshFromVisual2( zCProgMeshProto* visual, MeshVis
+         meshInfos.emplace_back( mi );
+     }
+ 
+-    std::vector<ExVertexStruct> wrappedVertices;
+-    std::vector<unsigned int> wrappedIndices;
+-    std::vector<unsigned int> offsets;
+-
+-    if ( visual->GetNumSubmeshes() ) {
+-        // Calculate fat vertexbuffer
+-        WorldConverter::WrapVertexBuffers( vertexBuffers, indexBuffers, wrappedVertices, wrappedIndices, offsets );
+-
+-        // Propergate the offsets
+-        int i = 0;
+-        for ( auto const& it : meshInfos ) {
+-            it->BaseIndexLocation = offsets[i];
+-
+-            i++;
+-        }
+-
+-        MeshInfo* wmi = new MeshInfo;
+-        Engine::GraphicsEngine->CreateVertexBuffer( &wmi->MeshVertexBuffer );
+-        Engine::GraphicsEngine->CreateVertexBuffer( &wmi->MeshIndexBuffer );
+-
+-        // Init and fill them
+-        wmi->MeshVertexBuffer->Init( &wrappedVertices[0], wrappedVertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
+-        wmi->MeshIndexBuffer->Init( &wrappedIndices[0], wrappedIndices.size() * sizeof( unsigned int ), D3D11VertexBuffer::B_INDEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
+-
+-        meshInfo->FullMesh = wmi;
+-    }
++    // GothicCoop coop13: no FullMesh, see ExtractProgMeshProtoFromModel
+ 
+     meshInfo->BBox.Min = bbmin;
+     meshInfo->BBox.Max = bbmax;
+diff --git a/D3D11Engine/WorldObjects.cpp b/D3D11Engine/WorldObjects.cpp
+index d20aceb..6d83736 100644
+--- a/D3D11Engine/WorldObjects.cpp
++++ b/D3D11Engine/WorldObjects.cpp
+@@ -15,7 +15,8 @@ void VobInfo::UpdateVobConstantBuffer() {
+     VS_ExConstantBuffer_PerInstance cb;
+     XMStoreFloat4x4( &cb.World, Vob->GetWorldMatrixXM() );
+ 
+-    VobConstantBuffer->UpdateBuffer( &cb );
++    if ( VobConstantBuffer ) // GothicCoop coop13: created with the first use
++        VobConstantBuffer->UpdateBuffer( &cb );
+ 
+     XMStoreFloat3( &LastRenderPosition, Vob->GetPositionWorldXM() );
+     WorldMatrix = cb.World;
+@@ -32,6 +33,16 @@ void VobInfo::UpdateVobConstantBuffer() {
+     //&WorldMatrix = XMMatrixTranspose(XMLoadFloat4x4(&cb.World));
+ }
+ 
++/** GothicCoop coop13: returns the constantbuffer, creates it if needed */
++D3D11ConstantBuffer* VobInfo::GetVobConstantBuffer() {
++    if ( !VobConstantBuffer ) {
++        VS_ExConstantBuffer_PerInstance cb = {};
++        cb.World = WorldMatrix;
++        Engine::GraphicsEngine->CreateConstantBuffer( &VobConstantBuffer, &cb, sizeof( cb ) );
++    }
++    return VobConstantBuffer;
++}
++
+ /** Updates the vobs constantbuffer */
+ void SkeletalVobInfo::UpdateVobConstantBuffer() {
+     VS_ExConstantBuffer_PerInstance cb;
+diff --git a/D3D11Engine/WorldObjects.h b/D3D11Engine/WorldObjects.h
+index 7d51424..a2d3a77 100644
+--- a/D3D11Engine/WorldObjects.h
++++ b/D3D11Engine/WorldObjects.h
+@@ -277,7 +277,11 @@ struct VobInfo : public BaseVobInfo {
+     /** Updates the vobs constantbuffer */
+     void UpdateVobConstantBuffer();
+ 
+-    /** Constantbuffer which holds this vobs world matrix */
++    /** GothicCoop coop13: returns the constantbuffer, creates it if needed. Only shadows of point lights and transparent vobs use it, everything
++        else is drawn instanced - with one buffer for every vob a big world lost hundreds of MB address space */
++    D3D11ConstantBuffer* GetVobConstantBuffer();
++
++    /** Constantbuffer which holds this vobs world matrix, nullptr until GetVobConstantBuffer() */
+     D3D11ConstantBuffer* VobConstantBuffer;
+ 
+     /** Position the vob was at while being rendered last time */

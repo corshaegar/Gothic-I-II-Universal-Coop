@@ -36,6 +36,7 @@ namespace GOTHIC_ENGINE {
         // (Fenster, DirectInput und GD3D11 kommen vorher); hier ist noch kein Fenster da
         CoopMausKaefigAus("Einstieg");
         GetCurrentDirectory(MAX_PATH, GothicExeFolderPath);
+        CoopSaveBoostLaden(GothicExeFolderPath);   // u309 (P495): Schalter im COOP-Menue, vor Fenster und Menue (CoopSaveBoost.cpp)
         if (!CoopWpIsWorld())
             CoopScriptSetLog = CoopScriptSetSwitch();   // u195 (P204): Skriptsatz des Profils nach Autorun, bevor Gothic die Skripte liest
         if (CoopWpIsWorld())
@@ -112,6 +113,7 @@ namespace GOTHIC_ENGINE {
         CoopSettingsRefresh(true);   // v55: Gothic.ini [GOTHICCOOP] (COOP-Menue) vor der json
         OthelloCompatLog("%s, gebaut %s", CoopVersionName().c_str(), CoopBuildStamp().c_str());   // v58: Bauzeit im Log
         CoopSpeicherStart();   // u304 (P459): Adressraum und Stapel je Faden
+        CoopSaveBoostMelden();   // u309 (P495)
         CoopModulesReport();   // u3: welche Module in dieser Engine nicht laufen
         CoopModsInit();        // u187: Mod-Profil (Mods\CoopMods.cpp, docs\MODULE.md)
         CoopHookFrontPulse("Start");   // u299 (NB2): Coop-Haken vor die Ersatzfunktionen der Mod (New Balance)

@@ -1133,6 +1133,34 @@ namespace GOTHIC_ENGINE {
     static std::vector<oCNpc*> CoopSzeneLeute;   // je Bild neu, nur Zeigervergleich
     static long long CoopSzeneMs = -1, CoopSzeneSeitMs = 0;
     bool CoopSzeneAus = false;                   // nur Coop-Test: Gegenprobe ohne P482
+    bool CoopKampfMeldungAus = false;   // nur Coop-Test: Gegenprobe ohne P382 und P390 (u309)
+
+    // u309 (P490): StartAIState merkt sich OTHER und VICTIM so, wie sie gerade im Parser stehen (parOther, parVictim). Startet der Coop einen
+    // Kampfzustand selbst (Uebergabe an den Client, zurueck an den Host, Angriff nach einem Gespraech), steht dort der Rest vom letzten
+    // Skriptaufruf, meist nichts (Tagesablauf irgendeines NPC). C_WantToFlee fragt dann nach niemandem: In New Balance vergleicht C_NpcIsUndead
+    // ihn mit Untoten, die es in der Welt nicht gibt - Hlp_GetInstanceID ist bei beiden -1, also "untot", und Buerger, Bauern und Sektenleute
+    // liefen weg statt anzugreifen. Darum den Gegner setzen, wie es B_Attack tut, und danach den alten Stand zuruecklegen
+    static bool CoopStartOhneOther = false;   // vor dem letzten Aufruf stand kein OTHER im Parser (Protokoll)
+    bool CoopGegnerAus = false;               // nur Coop-Test: Gegenprobe ohne P490, Start mit leerem OTHER
+    static int CoopStartGegen(oCNpc* npc, const char* zustand, oCNpc* gegner) {
+        if (!npc || !zustand || !parser)
+            return 0;
+        zCPar_Symbol* so = parser->GetSymbol(zSTRING("OTHER"));
+        zCPar_Symbol* sv = parser->GetSymbol(zSTRING("VICTIM"));
+        void* altOther = so ? (void*)so->offset : NULL;
+        void* altVictim = sv ? (void*)sv->offset : NULL;
+        CoopStartOhneOther = !altOther;
+        if (so)
+            parser->SetInstance(zSTRING("OTHER"), CoopGegnerAus ? NULL : gegner);
+        if (sv)
+            parser->SetInstance(zSTRING("VICTIM"), NULL);
+        const int ok = npc->state.StartAIState(zSTRING(zustand), FALSE, 0, 0.f, FALSE);
+        if (so)
+            parser->SetInstance(zSTRING("OTHER"), altOther);
+        if (sv)
+            parser->SetInstance(zSTRING("VICTIM"), altVictim);
+        return ok;
+    }
 
     static void CoopSzeneSammeln() {
         const std::vector<oCNpc*> vorher = CoopSzeneLeute;

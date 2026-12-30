@@ -3634,7 +3634,7 @@ namespace GOTHIC_ENGINE {
     static int SchnellladeTaste() {   // Nummer der F-Taste von SaveBoost, wenn sie gerade gedrueckt ist, sonst 0
         if (SchnellladeTestTaste)
             return SchnellladeTestTaste;
-        if (!zoptions || !GetModuleHandleA("SAVEBOOST.DLL") || !zoptions->ReadInt("SAVEBOOST", "keys", 1))
+        if (!zoptions || CoopSaveBoostEigen || !GetModuleHandleA("SAVEBOOST.DLL") || !zoptions->ReadInt("SAVEBOOST", "keys", 1))   // u309: unseres hat keine Tasten
             return 0;
         const int n = zoptions->ReadInt("SAVEBOOST", "keyLoad", 9);
         if (n < 1 || n > 12)

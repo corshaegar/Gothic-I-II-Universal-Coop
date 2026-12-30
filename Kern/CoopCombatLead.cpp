@@ -530,8 +530,7 @@ namespace GOTHIC_ENGINE {
                     npc->SetTmpAttitude(NPC_ATT_HOSTILE);
                 npc->SetEnemy(target);
                 CoopNoWhirl(npc);   // v100 (C21)
-                npc->state.StartAIState(zSTRING(LeadAttackState(st.c_str()) ? st.c_str() : (npc->IsHuman() ? "ZS_ATTACK" : "ZS_MM_ATTACK")),
-                    FALSE, 0, 0.f, FALSE);
+                CoopStartGegen(npc, LeadAttackState(st.c_str()) ? st.c_str() : (npc->IsHuman() ? "ZS_ATTACK" : "ZS_MM_ATTACK"), target);   // u309 (P490)
                 how = "Kampf geht beim Host weiter";
             }
             else
@@ -791,27 +790,17 @@ namespace GOTHIC_ENGINE {
             if (!LeadAttackState(st.c_str()))
                 st = npc->IsHuman() ? "ZS_ATTACK" : "ZS_MM_ATTACK";
             CoopNoWhirl(npc);   // v100 (C21)
-            npc->state.StartAIState(zSTRING(st.c_str()), FALSE, 0, 0.f, FALSE);
+            CoopStartGegen(npc, st.c_str(), player);   // u309 (P490)
         }
         else {
             // keine Haltungsaenderung: die Skripte entscheiden selbst (wie im Einzelspiel)
             npc->SetEnemy(player);
             LeadStandFromMobPose(npc);
-            zCPar_Symbol* so = parser->GetSymbol(zSTRING("OTHER"));
-            zCPar_Symbol* sv = parser->GetSymbol(zSTRING("VICTIM"));
-            void* altOther = so ? (void*)so->offset : NULL;
-            void* altVictim = sv ? (void*)sv->offset : NULL;
-            parser->SetInstance(zSTRING("OTHER"), player);
-            parser->SetInstance(zSTRING("VICTIM"), NULL);
-            npc->state.StartAIState(zSTRING(st.c_str()), FALSE, 0, 0.f, FALSE);
-            if (so)
-                parser->SetInstance(zSTRING("OTHER"), altOther);
-            if (sv)
-                parser->SetInstance(zSTRING("VICTIM"), altVictim);
+            CoopStartGegen(npc, st.c_str(), player);
         }
-        LeadLog("fuehre %s jetzt selbst (%s, %.1f m, HP %d) - KI, Schlaege und Treffer rechnet dieser PC%s", n.c_str(), st.c_str(),
+        LeadLog("fuehre %s jetzt selbst (%s, %.1f m, HP %d) - KI, Schlaege und Treffer rechnet dieser PC%s%s", n.c_str(), st.c_str(),
             (npc->GetPositionWorld() - player->GetPositionWorld()).LengthApprox() / 100.f, npc->GetAttribute(NPC_ATR_HITPOINTS),
-            reakt ? " - Reaktion auf den eigenen Helden (P390)" : "");
+            reakt ? " - Reaktion auf den eigenen Helden (P390)" : "", CoopStartOhneOther ? " (OTHER war leer, P490)" : "");
     }
 
     // u299 (NB19): eigener Treffer fertig gemessen (CoopDamage.cpp), der NPC lebt noch. Fuehrt ihn der Client schon und war der Treffer vor der
@@ -904,6 +893,7 @@ namespace GOTHIC_ENGINE {
     // u293 (P390), Client: ein vom Host gefuehrter NPC will auf den eigenen Helden reagieren (Hooks.cpp sperrt den Zustand) - den Host
     // um den NPC bitten. Je NPC hoechstens alle 2 s.
     void CoopLeadWant(oCNpc* npc, const char* st) {
+        if (CoopKampfMeldungAus) return;   // u309: Gegenprobe - keine Bitte um den NPC (P390)
         CoopLeadReadConfig();
         if (!CoopLeadOn || !ClientThread || ServerThread || !npc || !st || !player || IsCoopPaused || IsLoadingLevel || CoopWpMirroring() ||
             npc == player || PlayerNpcs.count(npc))

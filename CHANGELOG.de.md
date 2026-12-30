@@ -6,6 +6,23 @@ Jeder Abschnitt nennt die Projektversion und für jedes Spiel und jede Mod die C
 oben. Ganz unten folgt die Vorgeschichte: der Othello-Coop 0.1.0–0.1.2 (github.com/corshaegar/Othello-Coop) und die
 unveröffentlichten Fassungen u1–u61, aus denen 0.2.0 hervorging. So ist hier jede Änderung seit der allerersten Fassung festgehalten.
 
+## 0.15.0 – Speicherbedarf bis zur Hälfte gesenkt, kein Absturz beim Laden, SaveBoost, Gespräche, die in einen Kampf führen (Gothic I u309, Gothic II u309, Othello u309, Legend of Ahssun u309, Archolos u309, Xeres' Rückkehr u309, New Balance u309)
+
+Sofern nichts anderes dabeisteht, gelten alle Änderungen für jedes Spiel.
+
+**Neu**
+
+- **Viel weniger Speicher** (u309): Gothic braucht mit dem Coop deutlich weniger Arbeitsspeicher. Auf dem Testrechner sind es nach dem Laden in Archolos 1,6 statt 3,1 GB, in Gothic II 1,2 statt 2,1 GB, in New Balance 2,0 statt 3,3 GB und in Gothic I 1,0 statt 1,5 GB. Mehr als 4 GB kann Gothic nicht nutzen. Bisher ging außerdem bei jedem Laden Speicher verloren, in Archolos rund 55 MB. Das ist behoben, und die Meldung „Speicher fast voll“ sollte kaum noch kommen. Am Bild ändert sich nichts. Die neue Fassung des Renderers (coop13) bringt der Installer mit.
+- **SaveBoost** (u309, Gothic II): Unter Einstellungen > COOP gibt es einen neuen Schalter für schnelleres Speichern und Laden. Er ist zuerst aus und gilt ab dem nächsten Spielstart. New Balance hat SaveBoost schon eingebaut. In Archolos geht es noch nicht, dort bleibt der Schalter ohne Wirkung.
+
+**Korrekturen**
+
+- **Absturz beim Laden im laufenden Spiel** (u309): Wer mitten im Spiel einen Spielstand lud oder die Welt wechselte, konnte abstürzen („Access Violation“ in `g2a_avx2.dll` oder `g1_avx2.dll`). Der Grafik-Zusatz GD3D11 löschte dabei ein Modell doppelt, zum Beispiel einen aufgehobenen Bogen. Auch dieser Fehler steckt im Original von GD3D11.
+- **Angriff mitten im Gespräch** (u309): Griff jemand den Mitspieler noch während des Gesprächs an, erfuhr der Host davon nichts, und der Gegner beachtete den Mitspieler nicht. Jetzt beginnt der Kampf auf beiden PCs.
+- **Besiegter Gegner blieb liegen** (u309): Stand ein vom Mitspieler besiegter Gegner wieder auf, blieb er beim Host manchmal bewusstlos liegen und sprach danach wie ein Besiegter. Jetzt steht er auf beiden PCs auf.
+- **Gegner lief weg, statt anzugreifen** (u309): Wollte jemand nach einem Gespräch mit dem Mitspieler kämpfen, lief er in New Balance manchmal vor ihm weg. Betroffen waren Bürger, Bauern und Sektenleute. Jetzt greift er an wie beim Host.
+- **Gegner hielt die Waffe noch in der Hand** (u309): Steckte jemand nach einem Kampf die Waffe weg, während der Partner weit weg war, stand er bei diesem später noch mit gezogener Waffe da. Jetzt stimmt es auf beiden PCs.
+
 ## 0.14.0 – Weniger Platz für Sicherungen, Maus in Menüs abschaltbar, Tagebuch in deiner Sprache, Gespräche mit Zwischenszene, Tränke und Boni des Mitspielers (Gothic I u308, Gothic II u308, Othello u308, Legend of Ahssun u308, Archolos u308, Xeres' Rückkehr u308, New Balance u308)
 
 Sofern nichts anderes dabeisteht, gelten alle Änderungen für jedes Spiel.
