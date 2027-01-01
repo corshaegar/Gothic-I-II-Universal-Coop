@@ -14,6 +14,11 @@ set CFLAGS=/nologo /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /DNOMINMAX /DWIN32_LEAN_A
 cl %CFLAGS% /LD /Foobj\ /Fe:bin\SaveBoost.dll src\dll\saveboost.cpp src\dll\saveio.cpp src\dll\clone.cpp src\dll\hook.cpp src\dll\util.cpp src\dll\loadfast.cpp /link /DLL /IMPLIB:obj\SaveBoost.lib /MAP:obj\SaveBoost.map kernel32.lib user32.lib
 if errorlevel 1 exit /b 1
 
+rem Gothic I (GothicMod.exe 1.08k_mod, also Othello): the same sources with engine_g1.h and its own load fixes
+if not exist obj\g1 mkdir obj\g1
+cl %CFLAGS% /DSB_G1 /LD /Foobj\g1\ /Fe:bin\SaveBoostG1.dll src\dll\saveboost.cpp src\dll\saveio.cpp src\dll\clone.cpp src\dll\hook.cpp src\dll\util.cpp src\dll\loadfast_g1.cpp /link /DLL /IMPLIB:obj\g1\SaveBoost.lib /MAP:obj\g1\SaveBoost.map kernel32.lib user32.lib
+if errorlevel 1 exit /b 1
+
 cl %CFLAGS% /Foobj\ /Fe:bin\SaveBoostLauncher.exe src\launcher\launcher.cpp /link /SUBSYSTEM:WINDOWS kernel32.lib user32.lib shell32.lib
 if errorlevel 1 exit /b 1
 

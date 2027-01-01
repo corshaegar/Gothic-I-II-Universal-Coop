@@ -16,7 +16,7 @@
 #include "CoopLook.cpp"        // v55: Name, Adresse, eigenes Aussehen aus dem COOP-Menue (Gothic.ini), NPC-Suche
 #include "Helpers.cpp"
 #include "CoopSpeicher.cpp"    // u304 (P459): Adressraum im Log, Warnung, bevor er voll ist
-#include "CoopSaveBoost.cpp"   // u309 (P495): SaveBoost auf Wunsch mitladen (Gothic 2)
+#include "CoopSaveBoost.cpp"   // u309 (P495): SaveBoost auf Wunsch mitladen
 #include "CoopWorlds.cpp"      // u29: getrennte Welten - Weltschluessel in den Grundpaketen, Spieler -> Welt
 #include "CoopDamage.cpp"
 #include "CoopDiagClient.cpp"

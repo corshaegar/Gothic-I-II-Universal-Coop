@@ -6,6 +6,21 @@ Jeder Abschnitt nennt die Projektversion und für jedes Spiel und jede Mod die C
 oben. Ganz unten folgt die Vorgeschichte: der Othello-Coop 0.1.0–0.1.2 (github.com/corshaegar/Othello-Coop) und die
 unveröffentlichten Fassungen u1–u61, aus denen 0.2.0 hervorging. So ist hier jede Änderung seit der allerersten Fassung festgehalten.
 
+## 0.17.0 – SaveBoost jetzt auch in Gothic I und Othello (Gothic I u311, Gothic II u311, Othello u311, Legend of Ahssun u311, Archolos u311, Xeres' Rückkehr u311, New Balance u311)
+
+Sofern nichts anderes dabeisteht, gelten alle Änderungen für jedes Spiel.
+
+**Neu**
+
+- **SaveBoost in Gothic I und Othello** (u311): Das schnelle Speichern und Laden gibt es jetzt in jedem Spiel des Coops, ab Werk eingeschaltet. Auf dem Testrechner lädt Gothic I im laufenden Spiel in 0,42 statt 0,93 Sekunden und Othello in 0,64 statt 1,35 Sekunden, aus dem Hauptmenü sind es 0,65 statt 1,0 und 1,3 statt 2,5 Sekunden. Beim Speichern steht Gothic I noch 0,23 statt 0,70 Sekunden still, Othello 0,20 statt 0,29 Sekunden. Abschalten geht unter Einstellungen > COOP und gilt ab dem nächsten Spielstart.
+
+**Korrekturen**
+
+- **Eigene Schutzwerte nach dem Laden** (u311): Nach dem gemeinsamen Laden hatte der Mitspieler die Schutzwerte des Hosts statt seiner eigenen. Das fiel auf, sobald einer von beiden mehr Schutz hatte, zum Beispiel durch ein vollständiges Rüstungsset in Archolos oder durch Tränke in New Balance und Xeres, die dauerhaft schützen. 0.14.0 sollte das schon beheben, es wirkte aber nicht. Jetzt behält jeder seine eigenen Werte.
+- **Erfahrung für den Mitspieler** (u311): Besiegte einer einen Gegner, bekam der andere in seltenen Fällen keine Erfahrung, obwohl er nah genug stand. Das ist behoben.
+- **Allein auf einen neuen Platz gespeichert** (u311): Wer mit SaveBoost ohne Mitspieler auf einen noch nie benutzten Platz speicherte, fand den Stand in der Coop-Liste nicht beim laufenden Spiel, und das Tagebuch konnte später in der falschen Sprache erscheinen. Der Spielstand selbst war vollständig. Jetzt stimmt beides.
+- **Hinweis zu New Balance berichtigt**: In den Texten zu 0.15.0 und 0.16.0 stand, New Balance bringe SaveBoost schon mit. Das war falsch, auch dort kommt es vom Coop.
+
 ## 0.16.0 – SaveBoost ab Werk an und jetzt auch in Archolos, kürzere Ladezeiten (Gothic I u310, Gothic II u310, Othello u310, Legend of Ahssun u310, Archolos u310, Xeres' Rückkehr u310, New Balance u310)
 
 Sofern nichts anderes dabeisteht, gelten alle Änderungen für jedes Spiel.
@@ -29,7 +44,7 @@ Sofern nichts anderes dabeisteht, gelten alle Änderungen für jedes Spiel.
 **Neu**
 
 - **Viel weniger Speicher** (u309): Gothic braucht mit dem Coop deutlich weniger Arbeitsspeicher. Auf dem Testrechner sind es nach dem Laden in Archolos 1,6 statt 3,1 GB, in Gothic II 1,2 statt 2,1 GB, in New Balance 2,0 statt 3,3 GB und in Gothic I 1,0 statt 1,5 GB. Mehr als 4 GB kann Gothic nicht nutzen. Bisher ging außerdem bei jedem Laden Speicher verloren, in Archolos rund 55 MB. Das ist behoben, und die Meldung „Speicher fast voll“ sollte kaum noch kommen. Am Bild ändert sich nichts. Die neue Fassung des Renderers (coop13) bringt der Installer mit.
-- **SaveBoost** (u309, Gothic II): Unter Einstellungen > COOP gibt es einen neuen Schalter für schnelleres Speichern und Laden. Er ist zuerst aus und gilt ab dem nächsten Spielstart. New Balance hat SaveBoost schon eingebaut. In Archolos geht es noch nicht, dort bleibt der Schalter ohne Wirkung.
+- **SaveBoost** (u309, Gothic II): Unter Einstellungen > COOP gibt es einen neuen Schalter für schnelleres Speichern und Laden. Er ist zuerst aus und gilt ab dem nächsten Spielstart. In Archolos geht es noch nicht, dort bleibt der Schalter ohne Wirkung.
 
 **Korrekturen**
 

@@ -1680,8 +1680,10 @@ namespace GOTHIC_ENGINE {
                     }
                     h.prot[a] = (int)wert;
                     p = strchr(ende, ',');
-                    if (!p)
+                    if (!p) {
+                        a++;   // u311 (P506): auch der letzte Wert zaehlt, hinter ihm steht kein Komma. Bis u310 galt die Zeile nie als vollstaendig, und der Mitspieler behielt die Schutzwerte des Hosts
                         break;
+                    }
                     p++;
                 }
                 if (ganz && a == oEDamageIndex_MAX)
@@ -2818,15 +2820,27 @@ namespace GOTHIC_ENGINE {
         return ClientThread && !ServerThread && (IsCoopPaused || Disturbed);
     }
 
+    // u311 (P504): Liegt in diesem Slot ein Stand? SaveBoost legt einen noch nie benutzten Slot erst nach dem Speichern im Hintergrund fertig an: Dann fehlt hier noch SAVEINFO.SAV,
+    // sein Ordner "<Slot>.sbtmp" steht aber schon daneben. Was jetzt direkt in den Slot kommt, uebernimmt er in den neuen Stand (wie COOPTRUHE.TXT). Bis u310 fehlten dort beide Dateien
+    static bool CoopSlotBelegt(int slot) {
+        std::string d = CoopSlotDir(slot);
+        if (CoopFileExists(d + "SAVEINFO.SAV"))
+            return true;
+        while (!d.empty() && (d.back() == '\\' || d.back() == '/'))
+            d.pop_back();
+        const DWORD a = GetFileAttributesA((d + ".sbtmp").c_str());
+        return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+    }
+
     // v93: eigene Gothic-Speicherung ohne Coop-Kennung waehrend eines Durchlaufs (Pause, Stoerung, allein weitergespielt) -
     // COOPRUN.TXT in den Slot, damit die Liste sie als lokalen Stand dieses Durchlaufs zeigen kann (kein Archiv)
     static void CoopRunTagLocal(int slot) {
-        if (slot >= 1 && CoopFileExists(CoopSlotDir(slot) + "SAVEINFO.SAV"))   // u307 (P480): auch ohne Mitspieler gespeichert - vielleicht wird der Stand spaeter gemeinsam geladen
+        if (slot >= 1 && CoopSlotBelegt(slot))   // u307 (P480): auch ohne Mitspieler gespeichert - vielleicht wird der Stand spaeter gemeinsam geladen
             CoopWriteTextAtomic(CoopSlotDir(slot) + "COOPLOG.TXT", CoopLogZeilen());
         if (slot < 1 || CoopCurrentRun.empty())
             return;
         const std::string d = CoopSlotDir(slot);
-        if (!CoopFileExists(d + "SAVEINFO.SAV"))
+        if (!CoopSlotBelegt(slot))
             return;
         CoopWriteTextAtomic(d + "COOPRUN.TXT", "v=1\nrun=" + CoopCurrentRun + "\ntime=" + CoopNowText("time") + "\nstime=" +
             std::to_string(CoopUnixNow()) + "\npc=" + CoopMyPc() + "\nend=1\n");
@@ -3622,8 +3636,8 @@ namespace GOTHIC_ENGINE {
         Ivk_CGameManager_Write_Savegame_Coop(_this, slot);
     }
 
-    // u302 (NB29, P428): New Balance bringt SaveBoost mit - F9 laedt den neuesten Schnellspielstand ohne Rueckfrage, und im Coop gibt der Ladende
-    // die Welt fuer beide vor (CoopSaveSyncOnLoadBegin). Ein versehentliches F9 warf also beide zurueck, ein Stand aus dem Einzelspiel brachte
+    // u302 (NB29, P428): Mit SaveBoost als eigenem Plugin (Data\Plugins\SaveBoost.vdf) laedt F9 den neuesten Schnellspielstand ohne Rueckfrage,
+    // und im Coop gibt der Ladende die Welt fuer beide vor (CoopSaveSyncOnLoadBegin). Ein versehentliches F9 warf also beide zurueck, ein Stand aus dem Einzelspiel brachte
     // beiden eine fremde Welt. Darum laedt die Taste im laufenden Coop nur einen gemeinsamen Stand und erst beim zweiten Druck. Laden im Menue
     // und durch den Coop selbst bleibt, wie es ist
     static int SchnellladeSlot = -1;
@@ -4999,7 +5013,7 @@ namespace GOTHIC_ENGINE {
 
     // --- Ablauf je Frame -------------------------------------------------------------------------
 
-    // u299 (NB19): SaveBoost (New Balance) haelt das Spiel beim Speichern nur kurz an und schreibt den Stand danach im Hintergrund fertig (2. Lauf
+    // u299 (NB19): SaveBoost haelt das Spiel beim Speichern nur kurz an und schreibt den Stand danach im Hintergrund fertig (2. Lauf
     // zu zweit: 0,15 s angehalten, fertig nach 0,25 bis 0,6 s). Der Coop archivierte schon im naechsten Bild - mitten hinein: etwa jede vierte
     // Sicherung schlug fehl ("weicht ab"), damit fehlte der Stand des Partners beim Betreten seiner Welt, und COOPINFO.TXT konnte verloren
     // gehen. SaveBoost hat selbst eine Wartestelle, die seine Haken auf Laden, Speichern und Beenden rufen: void __cdecl (const char* wofuer).

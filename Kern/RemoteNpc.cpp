@@ -18,6 +18,7 @@ namespace GOTHIC_ENGINE {
     void CoopNbNachAufhelfen();                             // u303 (NB42): Mods\ModNewBalance.cpp
     void CoopLiegenWiederbelebt(oCNpc* helfer);
     bool CoopFarKnownDead(const std::string& name);
+    bool CoopFarTodWartet(oCNpc* npc, const std::string& name);   // u311 (P505)
     bool CoopSpawnListHas(oCNpc* npc);   // v43
 
     // u300 (P415, Bossprobe 25.12.2026, Ahiron, Imarah, "ITRU_DARKSPEAR - Kopie hier um ein Stueck verringert"): Rune und Fackel in der Hand
@@ -696,7 +697,9 @@ namespace GOTHIC_ENGINE {
 
             if (!IsCoopPlayer(name) && hp == 0) {
                 if (hasNpc && npc) {
-                    if (!npc->IsDead() && CoopFarKnownDead(std::string(name.ToChar()))) {
+                    // u311 (P505, voller Lauf in Xeres: der Mitspieler bekam fuer den Molerat keine EP): Kam die Todesmeldung vor diesem Paket an, toetete es den NPC sofort ohne EP, und der
+                    // toedliche Treffer fand ihn schon tot. Die Sekunde Vortritt fuer den Treffer (u40) gilt darum auch hier; bis dahin 1 Leben wie ohne Meldung
+                    if (!npc->IsDead() && CoopFarKnownDead(std::string(name.ToChar())) && !CoopFarTodWartet(npc, std::string(name.ToChar()))) {
                         // v41: der Host hat diesen Tod gemeldet (z. B. ausserhalb der Reichweite) - nicht mit HP 1 stehen lassen
                         CoopKillNoXp(npc, NULL, "HP 0 vom Host, als tot gemeldet");
                     } else if (!npc->IsDead() && KilledByPlayerNpcNames.count(name) == 0) {

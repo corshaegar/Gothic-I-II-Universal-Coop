@@ -94,7 +94,7 @@ namespace GOTHIC_ENGINE {
                 if (!it || !CoopInInventory(player, it) || it->GetInstance() != inst[i])
                     continue;
                 oCItem* aktuell = i == 0 ? player->GetEquippedMeleeWeapon() : player->GetEquippedRangedWeapon();
-                if (aktuell == it)
+                if (aktuell)   // u311 (P503): er traegt sie noch oder inzwischen eine andere. EquipItem legt nichts ab, sonst goelten zwei zugleich als angelegt
                     continue;
                 // u306 (P467, Testlauf in New Balance: das Spiel stuerzte ab, als die Testinstanz nach dem Anlegen den Namen der Waffe las): beim Anlegen kann der
                 // Gegenstand in einem Stapel aufgehen und freigegeben werden (die Mod haengt sich in Equip und Insert) - den Namen vorher merken

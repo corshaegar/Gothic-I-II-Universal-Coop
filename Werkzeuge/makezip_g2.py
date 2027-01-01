@@ -147,7 +147,7 @@ GD3D11-Einstellungen AtmosphericScattering aus ist; das Zuschau-Fenster zeigt da
 Ab u295 (Renderer coop10): ist in GD3D11 HDR an, hat auch das Zuschau-Fenster HDR. Ab u299 (Renderer coop11): das Zuschau-Fenster
 zeigt die Welt des Mitspielers auch mit DXVK. Ab u309 (Renderer coop13): kein Absturz mehr beim Laden im laufenden Spiel, viel weniger Speicher.
 Ab u310 (Renderer coop14): Laden geht schneller. SaveBoost (schneller speichern und laden) ist ab Werk an, auch in Archolos;
-abschalten unter Einstellungen > COOP, gilt ab dem naechsten Spielstart. New Balance hat SaveBoost schon.
+abschalten unter Einstellungen > COOP, gilt ab dem naechsten Spielstart.
 Ab u194: Mod-Profil als Datei - eine Mod, die der Coop nicht kennt, bekommt ihre Anpassungen (Skriptwerte, die je PC bleiben,
 Vorgaben fuer Coop-Schalter, Hinweise) ohne neue DLL ueber system\\GothicCoopMod-<Ini>.json (<Ini> = Spiel-Ini der Mod ohne
 ".ini", z. B. GothicCoopMod-LoA.json). Vorlage mit Erklaerung: system\\GothicCoopMod.vorlage.json. Beide PCs brauchen dieselbe
@@ -235,7 +235,7 @@ def main():
         ('system/steam_api.dll', pfade.STEAM_API),
         ('system/steam_appid.txt', pfade.STEAM_APPID['g2']),
     ]
-    entries += pfade.SAVEBOOST   # u309 (P495): Schalter im COOP-Menue, seit u310 (P497) an
+    entries += pfade.SAVEBOOST['g2']   # u309 (P495): Schalter im COOP-Menue, seit u310 (P497) an
     if a.renderer != '-':
         entries.append(('system/GD3D11/Bin/g2a_avx2.dll', a.renderer))
     if a.union_dir != '-':   # u62: Union 1.0m dazu (geprueft)

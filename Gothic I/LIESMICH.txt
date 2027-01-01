@@ -1,7 +1,7 @@
-GothicCoop u310 - Gothic 1 ohne Mod (Union-Coop)
+GothicCoop u311 - Gothic 1 ohne Mod (Union-Coop)
 
 Voraussetzung: Gothic 1 (Steam/GOG, Fassung 1.08k). Union 1.0m (mit zParserExtender) liegt bei.
-Beide PCs brauchen dieselbe GothicCoop-Fassung (u310).
+Beide PCs brauchen dieselbe GothicCoop-Fassung (u311).
 
 Installation: den Inhalt dieser ZIP in den Gothic-Ordner entpacken (den Ordner, in dem "system" liegt) und
 vorhandene Dateien ersetzen. War Union noch nicht installiert: danach system\dinput.dll entfernen (der Lader von
@@ -63,3 +63,5 @@ Ab u301: verwandelt sich ein Held, sieht der Mitspieler das Tier, und dessen Tre
 Ab u304: mit GD3D11 bleiben gut 200 MB mehr Speicher frei - lange Spiele frieren nicht mehr ein; wird es trotzdem knapp, warnt der
 Coop. Der erste Treffer des Clients auf einen ahnungslosen Gegner geht nicht mehr verloren. Kein Absturz mehr, wenn ein Held in die
 Welt wechseln soll, in der er schon ist.
+Ab u311: SaveBoost (schneller speichern und laden) gibt es jetzt auch in Gothic 1, ab Werk an; abschalten unter
+Einstellungen > COOP, gilt ab dem naechsten Spielstart.

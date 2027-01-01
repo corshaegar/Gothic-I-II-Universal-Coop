@@ -206,7 +206,7 @@ static inline bool AfterCall(const uint8_t* p) {
            (p[-2] == 0xFF && (p[-1] & 0x38) == 0x10);   // call reg / [reg]
 }
 static bool IsGothicReturn(uint32_t a) {
-    if (a < 0x401010 || a >= 0x82E000) return false;
+    if (a < eng::CODE_LO + 0x10 || a >= eng::CODE_HI) return false;
     return AfterCall((const uint8_t*)(uintptr_t)a);
 }
 
@@ -343,7 +343,7 @@ static void ProfilerStop(int slot, const char* label, double ms) { // label: the
         else fputs(label, f);
         for (uint32_t k = 0; k < n; k++, i++) {
             uint32_t a = g_profData[i];
-            if (k == 0 && (a < 0x401000 || a >= 0x82E000)) fprintf(f, " %s", ModuleOffset(a).c_str());
+            if (k == 0 && (a < eng::CODE_LO || a >= eng::CODE_HI)) fprintf(f, " %s", ModuleOffset(a).c_str());
             else fprintf(f, " %X", a);
         }
         fputc('\n', f);
@@ -366,7 +366,7 @@ static void ProfilerStop(int slot, const char* label, double ms) { // label: the
         const uint32_t m = g_profDll[j++];
         if (g_profTag) fprintf(f, "%s%u", label, frame);
         else fputs(label, f);
-        fprintf(f, " %s |", leaf < 0x401000 || leaf >= 0x82E000 ? ModuleOffset(leaf).c_str() : Fmt("%X", leaf).c_str());
+        fprintf(f, " %s |", leaf < eng::CODE_LO || leaf >= eng::CODE_HI ? ModuleOffset(leaf).c_str() : Fmt("%X", leaf).c_str());
         for (uint32_t k = 0; k < m && j < g_profDll.size(); k++, j++) {
             const ProfMod* pm = ProfModOf(g_profDll[j]);
             if (pm) fprintf(f, " %s+%X", pm->name.c_str(), g_profDll[j] - pm->lo);
@@ -1136,6 +1136,9 @@ static uint32_t __fastcall h_SM_Lookup(sm::Map* m, void*, const char* key, uint3
 static void __fastcall h_BS_Close(void* arc, void*) {
     if (FastArcActive()) SmDrop(eng::Field<sm::Map*>(arc, 0x98)); // Close frees the table's entries
     o_BS_Close(arc);
+#ifdef SB_G1
+    LoadFastArcClosed();
+#endif
 }
 
 // Saving and loading switch the index on for their thread; nested calls (a load through two hooked functions)
@@ -1313,7 +1316,7 @@ static bool CrashObjectName(uintptr_t p, char* out, size_t cap) {
         out[0] = 0;
         if (p < 0x10000) return false;
         const uint32_t vt = *(const uint32_t*)p;
-        if (vt < 0x0082E000 || vt >= 0x008D0000) return false;
+        if (vt < eng::RDATA_LO || vt >= eng::RDATA_HI) return false;
         const char* s = *(const char* const*)(p + 0x18);
         const uint32_t len = *(const uint32_t*)(p + 0x1C);
         if (!s || len == 0 || len >= cap) return false;
@@ -1567,9 +1570,16 @@ static void __fastcall h_GM_Write_Savegame(void* gm, void*, int slot) {
     Log("---- saving slot %d in mode %d (%s)", slot, mode, ModeName(mode));
     ProfilerStart();
     int64_t tp = NowTicks();
+#ifdef SB_G1
+    g_fastWriteObjects = mode != 0 && g_fastArcOk && g_cfg.fastLoad;
+#endif
     if (mode == 1) SaveLiveImage(gm, slot);
     else if (mode == 2) SaveEfficient(gm, slot);
     else SaveVanilla(gm, slot);
+#ifdef SB_G1
+    g_fastWriteObjects = false;
+    if (std::string lf = LoadFastReport(); !lf.empty()) Log("  %s", lf.c_str());
+#endif
     ProfilerStop(slot, mode == 2 && !g_cfg.fastVisuals ? "Effizient-alt" : ModeName(mode), MsSince(tp));
     g_inSave = false;
 }
@@ -1607,7 +1617,13 @@ static void __fastcall h_G_WriteSavegame(void* game, void*, int slot, int saveGl
     // a level change writes the old world into "current": with Effizient through memory (LevelSaveWorld)
     g_lvFastWrite = g_inLevel && slot == eng::SlotCurrent() && !g_isChild && GetCurrentThreadId() == g_mainTid &&
                     (g_modeOverride >= 0 ? g_modeOverride : g_cfg.mode) != 0;
+#ifdef SB_G1
+    if (g_lvFastWrite) g_fastWriteObjects = g_fastArcOk && g_cfg.fastLoad;
+#endif
     o_G_WriteSavegame(game, slot, saveGlobals);
+#ifdef SB_G1
+    if (g_lvFastWrite) g_fastWriteObjects = false;
+#endif
     g_lvFastWrite = false;
     if (g_inSave) g_prof.game += MsSince(t);
     if (g_inLevel) g_lvWrite += MsSince(t);
@@ -1910,8 +1926,8 @@ static void __fastcall h_GM_Read_Savegame(void* gm, void*, int slot) {
     static bool chainLogged = false;
     if (!chainLogged) { // oCGame::EnterWorld runs at the end of every load (plugins and the renderer hook it)
         chainLogged = true;
-        const uintptr_t vte = ((const uintptr_t*)0x0083C28C)[0x58 / 4]; // oCGame's table
-        Log("oCGame::EnterWorld: table +0x58 %s, function %s", JumpChain(vte).c_str(), JumpChain(0x006C96F0).c_str());
+        const uintptr_t vte = ((const uintptr_t*)eng::A_G_Vtbl)[0x58 / 4]; // oCGame's table
+        Log("oCGame::EnterWorld: table +0x58 %s, function %s", JumpChain(vte).c_str(), JumpChain(eng::A_G_EnterWorld).c_str());
     }
     AfterLoadEnd(); // the frames after the previous load
     if (g_cfg.fastLoad) LoadFastModules();
@@ -2000,8 +2016,8 @@ static void __fastcall h_G_LoadSavegame(void* game, void*, int slot, int a2) {
 static bool g_levelVerifyNext = false; // -sblevelbench: the last change compares (check mode)
 static std::vector<double> g_levelTimes;
 static std::vector<std::string> g_levelNames;
-static std::string WorldFile(void* world) { // oCWorld::GetWorldFilename (+0x6258)
-    return world ? eng::ZStd((const zSTRING*)((const uint8_t*)world + 0x6258)) : std::string();
+static std::string WorldFile(void* world) { // oCWorld::GetWorldFilename
+    return world ? eng::ZStd((const zSTRING*)((const uint8_t*)world + eng::W_worldFilename)) : std::string();
 }
 static std::string WorldBase(const std::string& path) { // "NEWWORLD\NEWWORLD.ZEN" -> "NEWWORLD"
     const size_t s = path.find_last_of("\\/");
@@ -2510,7 +2526,12 @@ static void RunComparisonTest(void* gm) {
     // Vanilla saves last: the engine's own way of saving takes every item out of the world and puts it back,
     // which changes tiny details (recomputed bounding boxes) that the saves after it would contain.
     static const int order[3] = { 1, 2, 0 };    // index into slots[]: Effizient, Live-Abbild, Vanilla
+#ifdef SB_G1 // no live image there: Effizient a second time instead, to see what changes in the game between two saves
+    static const int modes[3] = { 0, 2, 2 };    // mode per slot index
+    LoadFastVerify(true);
+#else
     static const int modes[3] = { 0, 2, 1 };    // mode per slot index
+#endif
     const int* slots = g_cfg.testSlots;
     Barrier("test");
     Log("==== comparison test: Effizient -> slot %d, Live-Abbild -> slot %d, then Vanilla -> slot %d", slots[1],
@@ -2542,6 +2563,11 @@ static void RunComparisonTest(void* gm) {
     Log("compare Vanilla <-> Effizient:");
     std::string r2 = CompareSaveDirs(d[0], d[1], nullptr);
     std::string r1 = "nicht verfuegbar";
+#ifdef SB_G1
+    LoadFastVerify(false);
+    Log("compare Effizient <-> Effizient once more:");
+    CompareSaveDirs(d[1], d[2], nullptr);
+#endif
     if (g_mode1Ok) {
         Log("compare Vanilla <-> Live-Abbild:");
         r1 = CompareSaveDirs(d[0], d[2], nullptr);
@@ -2916,7 +2942,7 @@ static void LevelBenchFrame() {
     void* game = eng::Game();
     void* world = eng::GameWorld(game);
     if (!game || !world) return;
-    if (eng::Field<int>(game, 0xD0)) { // a change is still waiting for oCGame::Render
+    if (eng::Field<int>(game, eng::G_changeLevel)) { // a change is still waiting for oCGame::Render
         if (++g_levelBenchWaits >= 5) LevelBenchEnd("stopped (the level change did not happen)");
         return;
     }
@@ -2926,13 +2952,14 @@ static void LevelBenchFrame() {
     }
     const std::string here = WorldBase(WorldFile(world));
     VobArray list = {};
-    ((void(__thiscall*)(void*, void*, VobArray*, void*))0x00624250)(world, (void*)0x008C2F40, &list, nullptr);
-    std::vector<uint8_t*> trig; // oCTriggerChangeLevel: level name +0x168, start point +0x17C (zSTRING)
+    ((void(__thiscall*)(void*, void*, VobArray*, void*))eng::A_W_SearchVobListByClass)(
+        world, (void*)eng::A_CD_TriggerChangeLevel, &list, nullptr);
+    std::vector<uint8_t*> trig; // oCTriggerChangeLevel: level name, start point (zSTRING)
     for (int i = 0; i < list.num; i++)
         if (list.array[i]) trig.push_back((uint8_t*)list.array[i]);
     if (list.array) ((void(__cdecl*)(void*))eng::A_op_delete)(list.array);
-    auto level = [](uint8_t* v) { return eng::ZStd((const zSTRING*)(v + 0x168)); };
-    auto startVob = [](uint8_t* v) { return eng::ZStd((const zSTRING*)(v + 0x17C)); };
+    auto level = [](uint8_t* v) { return eng::ZStd((const zSTRING*)(v + eng::TCL_level)); };
+    auto startVob = [](uint8_t* v) { return eng::ZStd((const zSTRING*)(v + eng::TCL_start)); };
     std::string s;
     for (uint8_t* v : trig) s += Fmt("%s%s (%s)", s.empty() ? "" : ", ", level(v).c_str(), startVob(v).c_str());
     Log("level change triggers in %s: %d - %s", here.c_str(), (int)trig.size(), s.c_str());
@@ -2955,10 +2982,10 @@ static void LevelBenchFrame() {
     g_levelVerifyNext = g_levelBenchLeft == 0 && !g_cfg.profile && !g_cfg.levelNoCheck; // (no profile in check mode)
     Log("level change measuring run: change %d of %d, %s -> %s (start point %s)", g_levelBenchTotal - g_levelBenchLeft,
         g_levelBenchTotal, here.c_str(), level(pick).c_str(), startVob(pick).c_str());
-    void* player = eng::Read<void*>(0x00AB2684); // oCNpc::player
-    if (player) ((void(__thiscall*)(void*))0x0073D2B0)(player); // oCNpc::KillActiveSpells
+    void* player = eng::Read<void*>(eng::V_player); // oCNpc::player
+    if (player) ((void(__thiscall*)(void*))eng::A_NPC_KillActiveSpells)(player); // oCNpc::KillActiveSpells
     ((void(__thiscall*)(void*, const zSTRING*, const zSTRING*))eng::VFunc(game, 0x88))( // oCGame::TriggerChangeLevel
-        game, (const zSTRING*)(pick + 0x168), (const zSTRING*)(pick + 0x17C));
+        game, (const zSTRING*)(pick + eng::TCL_level), (const zSTRING*)(pick + eng::TCL_start));
 }
 
 static void LoadSaveFrame(void* gm) { // from oCGame::Render, before the world is updated
@@ -2997,8 +3024,8 @@ static void __cdecl h_Input_GetInput() {
 static bool CheckGameVersion() {
     uint8_t* base = (uint8_t*)GetModuleHandleA(nullptr);
     IMAGE_NT_HEADERS32* nt = (IMAGE_NT_HEADERS32*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
-    bool ok = (uintptr_t)base == 0x400000 && nt->FileHeader.TimeDateStamp == 0x3F966D87 &&
-              nt->OptionalHeader.SizeOfImage == 0x752000;
+    bool ok = (uintptr_t)base == 0x400000 && nt->FileHeader.TimeDateStamp == eng::EXE_TIMESTAMP &&
+              nt->OptionalHeader.SizeOfImage == eng::EXE_IMAGESIZE;
     if (!ok)
         Log("unsupported game executable (base %p, timestamp %08lX, size %08lX) - SaveBoost stays inactive", base,
             nt->FileHeader.TimeDateStamp, nt->OptionalHeader.SizeOfImage);
@@ -3023,13 +3050,16 @@ static void InstallHooks() {
                          (void**)&o_TerminateProcess);
     core &= SaveIoInit();
     opt1 &= HOOK(G_OpenSavescreen, PROLOGUE_A);
-    opt1 &= HOOK(G_CloseSavescreen, "56 8B F1 8B 8E 7C 01 00 00");
+    opt1 &= HOOK(G_CloseSavescreen, PAT_CloseSavescreen);
     opt1 &= HOOK(G_WriteSavegame, PROLOGUE_B);
     opt1 &= HOOK(SI_UpdateThumbPic, PROLOGUE_B);
-    opt1 &= HOOK(zERR_Report, PROLOGUE_B);
-    opt1 &= HOOK(SysEvent, PROLOGUE_B);
+    opt1 &= HOOK(zERR_Report, PAT_zERR_Report);
+    opt1 &= HOOK(SysEvent, PAT_SysEvent);
     opt1 &= PatchPointer("GetUserNameA (import)", eng::A_IAT_GetUserNameA, (void*)&h_GetUserNameA, (void**)&o_GetUserNameA);
-    extra &= HOOK(GM_HandleEvent, PROLOGUE_B);
+#ifdef SB_G1
+    opt1 = false; // the live image (option 1, tests only) was never made for Gothic I
+#endif
+    extra &= HOOK(GM_HandleEvent, PAT_GM_HandleEvent);
     extra &= HOOK(G_Render, PROLOGUE_A);
     extra &= HOOK(G_ShowDebugInfos, PROLOGUE_B); // messages at the top left
     extra &= HOOK(GM_Menu, PROLOGUE_A);          // settings of the game menu; measuring runs
@@ -3049,7 +3079,7 @@ static void InstallHooks() {
     if (g_cfg.testEnable || g_cfg.autoBench || g_cfg.levelBench) // comparison test, level change write check only
         extra &= HOOK(VOB_ArchivePacked, PROLOGUE_A);
     if (g_cfg.keyTest || g_cfg.loadBench || g_cfg.levelBench) // key test, measuring runs: mov ecx,[zinput]; mov eax,[ecx]
-        HOOK(Input_GetInput, "8B 0D 50 16 8D 00 8B 01");
+        HOOK(Input_GetInput, PAT_Input_GetInput);
     if (g_cfg.profile || g_cfg.levelBench) { // times of the load steps (profiling, level change measuring run)
         HOOK(G_ClearGameState, PROLOGUE_A);
         HOOK(G_LoadWorld, PROLOGUE_A);

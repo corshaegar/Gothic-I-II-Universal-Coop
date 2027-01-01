@@ -1079,8 +1079,10 @@ instance MENU_OPT_COOP(C_MENU_DEF)
 	items[10] = "MENUITEM_OPTCOOP_MAUS_CHOICE";
 	items[11] = "MENUITEM_OPTCOOP_ARCHIV";
 	items[12] = "MENUITEM_OPTCOOP_ARCHIV_CHOICE";
-	items[13] = "MENUITEM_OPTCOOP_BACK";
-	items[14] = "MENUITEM_OPTCOOP_VERSION";
+	items[13] = "MENUITEM_OPTCOOP_SAVEBOOST";
+	items[14] = "MENUITEM_OPTCOOP_SAVEBOOST_CHOICE";
+	items[15] = "MENUITEM_OPTCOOP_BACK";
+	items[16] = "MENUITEM_OPTCOOP_VERSION";
 	defaultoutgame = 1;
 	defaultingame = 1;
 	flags = flags | MENU_SHOW_INFO;
@@ -1166,9 +1168,9 @@ instance MENUITEM_OPTCOOP_LANG(C_MENU_ITEM_DEF)
 	text[1] = "Sprache der Coop-Menüs und -Meldungen (links/rechts): Deutsch oder English.";
 	fontname = MENU_FONT_SMALL;
 	posx = 1000;
-	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 100;
+	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 - 30;
 	dimx = 3800;
-	dimy = 400;
+	dimy = 330;
 	onselaction[0] = SEL_ACTION_UNDEF;
 	flags = flags | IT_EFFECTS_NEXT;
 	userString[2] = "Sprache / Language"; userString[3] = "Language of the coop menus and messages (left/right): Deutsch or English.";
@@ -1181,9 +1183,9 @@ instance MENUITEM_OPTCOOP_LANG_CHOICE(C_MENU_ITEM_DEF)
 	text[0] = "Deutsch|English";
 	fontname = MENU_FONT_SMALL;
 	posx = 5000;
-	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 100 + 25;
+	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 - 30 + 5;
 	dimx = MENU_SLIDER_DX;
-	dimy = MENU_CHOICE_DY;
+	dimy = 320;
 	onchgsetoption = "coopLang";
 	onchgsetoptionsection = "GOTHICCOOP";
 	flags = flags & ~IT_SELECTABLE;
@@ -1199,9 +1201,9 @@ instance MENUITEM_OPTCOOP_MAUS(C_MENU_ITEM_DEF)
 	text[1] = "Mauszeiger in Menüs, Tagebuch und Coop-Fenstern. Im Inventar und beim Handeln bleibt die Maus immer an.";
 	fontname = MENU_FONT_SMALL;
 	posx = 1000;
-	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 500;
+	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 300;
 	dimx = 3800;
-	dimy = 400;
+	dimy = 330;
 	onselaction[0] = SEL_ACTION_UNDEF;
 	flags = flags | IT_EFFECTS_NEXT;
 	userString[2] = "Mouse in menus"; userString[3] = "Mouse pointer in menus, journal and coop windows. In the inventory and when trading the mouse always stays on.";
@@ -1214,9 +1216,9 @@ instance MENUITEM_OPTCOOP_MAUS_CHOICE(C_MENU_ITEM_DEF)
 	text[0] = "aus|an";
 	fontname = MENU_FONT_SMALL;
 	posx = 5000;
-	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 500 + 25;
+	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 300 + 5;
 	dimx = MENU_SLIDER_DX;
-	dimy = MENU_CHOICE_DY;
+	dimy = 320;
 	onchgsetoption = "coopMenuMouse";
 	onchgsetoptionsection = "GOTHICCOOP";
 	flags = flags & ~IT_SELECTABLE;
@@ -1232,9 +1234,9 @@ instance MENUITEM_OPTCOOP_ARCHIV(C_MENU_ITEM_DEF)
 	text[1] = "So viele gemeinsame Spielstände und Logs hebt der Coop auf. Von den älteren wird etwa jeder zweite gelöscht.";
 	fontname = MENU_FONT_SMALL;
 	posx = 1000;
-	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 900;
+	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 630;
 	dimx = 3800;
-	dimy = 400;
+	dimy = 330;
 	onselaction[0] = SEL_ACTION_UNDEF;
 	flags = flags | IT_EFFECTS_NEXT;
 	userString[2] = "Backups to keep"; userString[3] = "How many shared saves and logs the coop keeps. Of the older ones about every other one is deleted.";
@@ -1247,14 +1249,47 @@ instance MENUITEM_OPTCOOP_ARCHIV_CHOICE(C_MENU_ITEM_DEF)
 	text[0] = "alle|50|100|200|500";
 	fontname = MENU_FONT_SMALL;
 	posx = 5000;
-	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 900 + 25;
+	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 630 + 5;
 	dimx = MENU_SLIDER_DX;
-	dimy = MENU_CHOICE_DY;
+	dimy = 320;
 	onchgsetoption = "coopArchivBehalten";
 	onchgsetoptionsection = "GOTHICCOOP";
 	flags = flags & ~IT_SELECTABLE;
 	flags = flags | IT_TXT_CENTER;
 	userString[2] = "all|50|100|200|500";
+};
+
+// u309 (P495): SaveBoost - schnelleres Speichern und Laden, gilt ab dem naechsten Spielstart
+instance MENUITEM_OPTCOOP_SAVEBOOST(C_MENU_ITEM_DEF)
+{
+	backpic = MENU_ITEM_BACK_PIC;
+	text[0] = "SaveBoost (schneller speichern)";
+	text[1] = "Speichert und lädt schneller. Eine Änderung gilt ab dem nächsten Spielstart.";
+	fontname = MENU_FONT_SMALL;
+	posx = 1000;
+	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 960;
+	dimx = 3800;
+	dimy = 330;
+	onselaction[0] = SEL_ACTION_UNDEF;
+	flags = flags | IT_EFFECTS_NEXT;
+	userString[2] = "SaveBoost (faster saving)"; userString[3] = "Saves and loads faster. A change takes effect at the next game start.";
+};
+
+instance MENUITEM_OPTCOOP_SAVEBOOST_CHOICE(C_MENU_ITEM_DEF)
+{
+	backpic = MENU_CHOICE_BACK_PIC;
+	type = MENU_ITEM_CHOICEBOX;
+	text[0] = "aus|an";
+	fontname = MENU_FONT_SMALL;
+	posx = 5000;
+	posy = MENU_OPT_START_Y + MENU_OPT_DY * 6 + 960 + 5;
+	dimx = MENU_SLIDER_DX;
+	dimy = 320;
+	onchgsetoption = "coopSaveBoost";
+	onchgsetoptionsection = "GOTHICCOOP";
+	flags = flags & ~IT_SELECTABLE;
+	flags = flags | IT_TXT_CENTER;
+	userString[2] = "off|on";
 };
 
 // u226 (P263-P267): Coop-Tasten (ersetzt die Auswahl coopInvKey - jede Taste, auch fuers Coop-Inventar) und Mitspieler-Anzeige

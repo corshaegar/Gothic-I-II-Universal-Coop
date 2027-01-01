@@ -1,13 +1,13 @@
 {
  "_hinweis": "u62 (Nutzer: \"mach für jede Mod einzeln eine Version sowas wie u56 etc. und für das Gesamt projekt eine version zb 0.1.1\"): projekt = Version der Veröffentlichung (GitHub-Release), je Spiel/Mod die Coop-Fassung, mit der es zuletzt geändert wurde (sie zählt nur, wenn sich am Coop für dieses Spiel etwas ändert)",
- "projekt": "0.16.0",
+ "projekt": "0.17.0",
  "mods": {
-  "Gothic I": "u310",
-  "Gothic II": "u310",
-  "Othello": "u310",
-  "Legend of Ahssun": "u310",
-  "The Chronicles of Myrtana: Archolos": "u310",
-  "Xeres' Rückkehr": "u310",
-  "New Balance": "u310"
+  "Gothic I": "u311",
+  "Gothic II": "u311",
+  "Othello": "u311",
+  "Legend of Ahssun": "u311",
+  "The Chronicles of Myrtana: Archolos": "u311",
+  "Xeres' Rückkehr": "u311",
+  "New Balance": "u311"
  }
 }

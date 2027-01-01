@@ -91,6 +91,8 @@ Ab u301: verwandelt sich ein Held, sieht der Mitspieler das Tier, und dessen Tre
 Ab u304: mit GD3D11 bleiben gut 200 MB mehr Speicher frei - lange Spiele frieren nicht mehr ein; wird es trotzdem knapp, warnt der
 Coop. Der erste Treffer des Clients auf einen ahnungslosen Gegner geht nicht mehr verloren. Kein Absturz mehr, wenn ein Held in die
 Welt wechseln soll, in der er schon ist.
+Ab u311: SaveBoost (schneller speichern und laden) gibt es jetzt auch in Gothic 1, ab Werk an; abschalten unter
+Einstellungen > COOP, gilt ab dem naechsten Spielstart.
 """
 
 SKRIPTE =('COOP_MENU.D', 'COOP_ITEMS.D', 'PC_MULTIPLAYER_HERO.D')
@@ -135,6 +137,7 @@ def main():
     ]
     if a.steam != '-':
         entries += [('system/steam_api.dll', pfade.STEAM_API), ('system/steam_appid.txt', pfade.STEAM_APPID['g1'])]
+    entries += pfade.SAVEBOOST['g1']   # u311 (P502): Schalter im COOP-Menue, ab Werk an
     if a.renderer != '-':
         entries.append(('system/GD3D11/Bin/g1_avx2.dll', a.renderer))
     if a.union_dir != '-' and not a.othello:   # u62: Union 1.0m dazu (geprueft); Othello bringt Union selbst mit

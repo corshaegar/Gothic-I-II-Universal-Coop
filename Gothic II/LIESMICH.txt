@@ -1,7 +1,7 @@
-GothicCoop u310 - Gothic 2 Die Nacht des Raben ohne Mod (Union-Coop, erste Fassung fuer Gothic 2)
+GothicCoop u311 - Gothic 2 Die Nacht des Raben ohne Mod (Union-Coop, erste Fassung fuer Gothic 2)
 
 Voraussetzung: Gothic 2 Die Nacht des Raben (Fassung 2.6). Union 1.0m (mit zParserExtender) liegt bei.
-Beide PCs brauchen dieselbe GothicCoop-Fassung (u310).
+Beide PCs brauchen dieselbe GothicCoop-Fassung (u311).
 
 Installation: den Inhalt dieser ZIP in den Gothic-2-Ordner entpacken (den Ordner, in dem "system" liegt) und
 vorhandene Dateien ersetzen. War Union noch nicht installiert: danach system\dinput.dll entfernen (der Lader von
@@ -120,7 +120,7 @@ GD3D11-Einstellungen AtmosphericScattering aus ist; das Zuschau-Fenster zeigt da
 Ab u295 (Renderer coop10): ist in GD3D11 HDR an, hat auch das Zuschau-Fenster HDR. Ab u299 (Renderer coop11): das Zuschau-Fenster
 zeigt die Welt des Mitspielers auch mit DXVK. Ab u309 (Renderer coop13): kein Absturz mehr beim Laden im laufenden Spiel, viel weniger Speicher.
 Ab u310 (Renderer coop14): Laden geht schneller. SaveBoost (schneller speichern und laden) ist ab Werk an, auch in Archolos;
-abschalten unter Einstellungen > COOP, gilt ab dem naechsten Spielstart. New Balance hat SaveBoost schon.
+abschalten unter Einstellungen > COOP, gilt ab dem naechsten Spielstart.
 Ab u194: Mod-Profil als Datei - eine Mod, die der Coop nicht kennt, bekommt ihre Anpassungen (Skriptwerte, die je PC bleiben,
 Vorgaben fuer Coop-Schalter, Hinweise) ohne neue DLL ueber system\GothicCoopMod-<Ini>.json (<Ini> = Spiel-Ini der Mod ohne
 ".ini", z. B. GothicCoopMod-LoA.json). Vorlage mit Erklaerung: system\GothicCoopMod.vorlage.json. Beide PCs brauchen dieselbe

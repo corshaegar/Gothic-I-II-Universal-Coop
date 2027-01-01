@@ -25,3 +25,10 @@ void LoadFastVerify(bool on);
 // What the fixes did since the last call (for the log), empty if nothing.
 std::string LoadFastReport();
 std::string LoadFastAbiReport(); // the chest lock external of New Balance (runs after a load)
+
+#ifdef SB_G1
+// Saving in Gothic I: while set, zCArchiverBinSafe::WriteObject finds out faster whether an object was written before
+// (loadfast_g1.cpp, part 31). An archiver that is closed ends its index.
+extern bool g_fastWriteObjects;
+void LoadFastArcClosed();
+#endif

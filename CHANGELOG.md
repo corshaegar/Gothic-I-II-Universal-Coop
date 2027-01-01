@@ -7,6 +7,21 @@ At the very bottom you will find the history before the first release: the Othel
 (github.com/corshaegar/Othello-Coop) and the unreleased versions u1–u61 that became 0.2.0. This way, every change since the very
 first version is recorded here.
 
+## 0.17.0 – SaveBoost now in Gothic I and Othello as well (Gothic I u311, Gothic II u311, Othello u311, Legend of Ahssun u311, Archolos u311, Xeres' Rückkehr u311, New Balance u311)
+
+Unless noted otherwise, all changes apply to every game.
+
+**New**
+
+- **SaveBoost in Gothic I and Othello** (u311): Faster saving and loading now works in every game of the coop and is on by default. On the test PC, Gothic I loads in 0.42 instead of 0.93 seconds in a running game and Othello in 0.64 instead of 1.35 seconds; from the main menu it is 0.65 instead of 1.0 and 1.3 instead of 2.5 seconds. When saving, Gothic I now stops for 0.23 instead of 0.70 seconds and Othello for 0.20 instead of 0.29 seconds. You can switch it off under Settings > COOP; that takes effect at the next game start.
+
+**Fixes**
+
+- **Your own protection values after loading** (u311): After loading together, the partner had the host's protection values instead of their own. It showed as soon as one of the two had more protection, for example from a complete armour set in Archolos or from potions in New Balance and Xeres that protect permanently. 0.14.0 was meant to fix this, but it had no effect. Now everyone keeps their own values.
+- **Experience for the partner** (u311): When one player defeated an opponent, in rare cases the other one got no experience even though they were close enough. That is fixed.
+- **Saving alone into a new slot** (u311): If you saved with SaveBoost and without a partner into a slot that had never been used, the save did not show up under the current game in the coop list, and the diary could later appear in the wrong language. The save itself was complete. Now both are right.
+- **Note about New Balance corrected**: The texts for 0.15.0 and 0.16.0 said that New Balance already contains SaveBoost. That was wrong; there, too, it comes from the coop.
+
 ## 0.16.0 – SaveBoost on by default and now in Archolos as well, shorter loading times (Gothic I u310, Gothic II u310, Othello u310, Legend of Ahssun u310, Archolos u310, Xeres' Rückkehr u310, New Balance u310)
 
 Unless noted otherwise, all changes apply to every game.
@@ -30,7 +45,7 @@ Unless noted otherwise, all changes apply to every game.
 **New**
 
 - **Much less memory** (u309): With the coop, Gothic now needs far less memory. On the test PC it takes 1.6 instead of 3.1 GB in Archolos after loading, 1.2 instead of 2.1 GB in Gothic II, 2.0 instead of 3.3 GB in New Balance and 1.0 instead of 1.5 GB in Gothic I. Gothic cannot use more than 4 GB. Until now, some memory was also lost with every loaded save, about 55 MB in Archolos. That is fixed, so the message “Memory almost full” should hardly ever appear any more. The picture stays the same. The installer comes with the new version of the renderer (coop13).
-- **SaveBoost** (u309, Gothic II): There is a new switch for faster saving and loading under Settings > COOP. It is off at first and takes effect at the next game start. New Balance already has SaveBoost built in. It does not work in Archolos yet; the switch has no effect there.
+- **SaveBoost** (u309, Gothic II): There is a new switch for faster saving and loading under Settings > COOP. It is off at first and takes effect at the next game start. It does not work in Archolos yet; the switch has no effect there.
 
 **Fixes**
 

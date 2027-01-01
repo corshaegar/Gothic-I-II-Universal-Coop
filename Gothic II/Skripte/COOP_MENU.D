@@ -1268,7 +1268,7 @@ instance MENUITEM_OPTCOOP_SAVEBOOST(C_MENU_ITEM_DEF)
 {
 	backpic = MENU_ITEM_BACK_PIC;
 	text[0] = "SaveBoost (schneller speichern)";
-	text[1] = "Speichert und lädt schneller. Eine Änderung gilt ab dem nächsten Spielstart. New Balance hat es schon.";
+	text[1] = "Speichert und lädt schneller. Eine Änderung gilt ab dem nächsten Spielstart.";
 	fontname = MENU_FONT_SMALL;
 	posx = 1000;
 	posy = COOP_OPT_Y + MENU_OPT_DY * 6 + 960;
@@ -1276,7 +1276,7 @@ instance MENUITEM_OPTCOOP_SAVEBOOST(C_MENU_ITEM_DEF)
 	dimy = 330;
 	onselaction[0] = SEL_ACTION_UNDEF;
 	flags = flags | IT_EFFECTS_NEXT;
-	userString[2] = "SaveBoost (faster saving)"; userString[3] = "Saves and loads faster. A change takes effect at the next game start. New Balance already has it.";
+	userString[2] = "SaveBoost (faster saving)"; userString[3] = "Saves and loads faster. A change takes effect at the next game start.";
 };
 
 instance MENUITEM_OPTCOOP_SAVEBOOST_CHOICE(C_MENU_ITEM_DEF)

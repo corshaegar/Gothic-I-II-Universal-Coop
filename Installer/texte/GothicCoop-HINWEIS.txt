@@ -28,7 +28,7 @@ Renderer
   system\GD3D11\Bin\g1_avx2.dll bzw. g2a_avx2.dll ist eine geänderte Fassung von GD3D11 – siehe GD3D11-HERKUNFT.txt.
   Fehlte GD3D11, hat der Installer GD3D11 v17.9.7 (offizielles Release, GPL-3.0, Text in system\COPYING) mitinstalliert.
 
-SaveBoost (nur Gothic 2)
+SaveBoost (Gothic 1 und Gothic 2)
   system\GothicCoop\SaveBoost.dll – schnelleres Speichern und Laden, ein eigenes Programm vom Autor dieses Coops. Es ist ab Werk an und
   lässt sich unter Einstellungen > COOP abschalten. Lizenz wie der Coop (AGPL-3.0), Quelltext im Ordner SaveBoost des Repos
   https://github.com/corshaegar/Gothic-I-II-Universal-Coop. Es gibt keinerlei Gewährleistung.

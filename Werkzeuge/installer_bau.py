@@ -180,9 +180,8 @@ def main():
             entries.append((comp, 0, arc, src(s)))
         entries.append((comp, F_KEEP, 'system/GothicCoopConfig.json', src(os.path.join(pfade.SKRIPTE[engine], 'GothicCoopConfig.json'))))
         entries.append((comp, 0, 'system/GothicCoopMod.vorlage.json', src(os.path.join(pfade.SKRIPTE[engine], 'GothicCoopMod.vorlage.json'))))
-        if engine == 'g2':   # u309 (P495): SaveBoost, eine geaenderte ini bleibt
-            for arc, s in pfade.SAVEBOOST:
-                entries.append((comp, F_KEEP if arc.endswith('.ini') else 0, arc, src(s)))
+        for arc, s in pfade.SAVEBOOST[engine]:   # u309 (P495), seit u311 (P502) auch Gothic 1: SaveBoost, eine geaenderte ini bleibt
+            entries.append((comp, F_KEEP if arc.endswith('.ini') else 0, arc, src(s)))
         entries.append((comp, 0, 'system/steam_api.dll', src(pfade.STEAM_API)))
         entries.append((comp, 0, 'system/steam_appid.txt', src(appid)))
         for name, data in readmes:

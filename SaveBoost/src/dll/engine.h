@@ -1,4 +1,5 @@
-// SaveBoost - engine interface for Gothic II: Night of the Raven, Gothic2.exe 2.6 ("2.6 fix", G2A).
+// SaveBoost - engine interface for Gothic II: Night of the Raven, Gothic2.exe 2.6 ("2.6 fix", G2A), and with SB_G1
+// defined for Gothic I, GothicMod.exe 1.08k_mod (engine_g1.h: the same names with that executable's values).
 // All addresses were taken from the executable's own CodeView symbols (image base 0x400000, no ASLR).
 #pragma once
 #include <windows.h>
@@ -6,6 +7,22 @@
 #include <string>
 
 namespace eng {
+
+#ifdef SB_G1
+#include "engine_g1.h"
+#else
+// ---------------------------------------------------------------- the executable
+enum : uint32_t {
+    EXE_TIMESTAMP = 0x3F966D87,
+    EXE_IMAGESIZE = 0x00752000,
+    CODE_LO       = 0x00401000, CODE_HI  = 0x0082E000, // .text
+    RDATA_LO      = 0x0082E000, RDATA_HI = 0x008D0000, // .rdata (virtual function tables) and the start of .data
+};
+#define PAT_CloseSavescreen "56 8B F1 8B 8E 7C 01 00 00" // push esi; mov esi,ecx; mov ecx,[esi+17C]
+#define PAT_zERR_Report     PROLOGUE_B
+#define PAT_SysEvent        PROLOGUE_B
+#define PAT_GM_HandleEvent  PROLOGUE_B
+#define PAT_Input_GetInput  "8B 0D 50 16 8D 00 8B 01"    // mov ecx,[zinput]; mov eax,[ecx]
 
 // ---------------------------------------------------------------- functions
 enum : uintptr_t {
@@ -154,7 +171,19 @@ enum : uint32_t {
     VT_F_ReadLine       = 0xC8,   // int Read(char*): one line, '\n' included; Read(zSTRING&) (0xC4) calls it
     A_vdfReadLineInit   = 0x008C1ED0, // char[]: what zFILE_VDFS::Read(char*) copies into the buffer first ("")
     ZFILE_VTBL_ENTRIES  = 61,
+    // measuring runs (level change), log
+    A_G_Vtbl            = 0x0083C28C, // oCGame's table
+    A_G_EnterWorld      = 0x006C96F0,
+    W_worldFilename     = 0x6258, // oCWorld -> zSTRING
+    G_changeLevel       = 0xD0,   // oCGame -> int: a level change is waiting
+    A_W_SearchVobListByClass = 0x00624250, // void thiscall(zCClassDef*, zCArray<zCVob*>&, zCTree<zCVob>*)   ret 0xC
+    A_CD_TriggerChangeLevel  = 0x008C2F40, // oCTriggerChangeLevel::classDef
+    TCL_level           = 0x168,  // oCTriggerChangeLevel -> zSTRING level name
+    TCL_start           = 0x17C,  // oCTriggerChangeLevel -> zSTRING start point
+    V_player            = 0x00AB2684, // oCNpc* oCNpc::player
+    A_NPC_KillActiveSpells = 0x0073D2B0, // void thiscall()
 };
+#endif // SB_G1
 
 // ---------------------------------------------------------------- zSTRING (MSVC6 std::string, 0x14 bytes)
 struct zSTRING {

@@ -213,6 +213,12 @@ namespace GOTHIC_ENGINE {
         return FarKnownDead.count(name) != 0;
     }
 
+    // u311 (P505): der gemeldete Tod ist noch keine Sekunde alt und der NPC steht hier in der Welt - der nachgespielte Treffer (mit EP) hat Vortritt, danach toetet FarApplyPending (u40)
+    bool CoopFarTodWartet(oCNpc* npc, const std::string& name) {
+        auto at = FarPendingAt.find(name);
+        return npc && at != FarPendingAt.end() && GetCurrentMs() < at->second + 1000 && FarActiveInWorld(npc);
+    }
+
     // v43: steht der NPC in der Spawn-Liste (dann setzt der Spawn-Manager ihn selbst ein)?
     bool CoopSpawnListHas(oCNpc* npc) {
         oCSpawnManager* sm = ogame ? ogame->spawnman : NULL;
@@ -843,6 +849,7 @@ namespace GOTHIC_ENGINE {
     bool CoopSpawnInsertAt(oCNpc*, const zVEC3&) { return false; }
     void CoopKillNoXp(oCNpc* npc, oCNpc*, const char*) { if (npc) npc->SetAttribute(NPC_ATR_HITPOINTS, 0); }
     bool CoopFarKnownDead(const std::string&) { return false; }
+    bool CoopFarTodWartet(oCNpc*, const std::string&) { return false; }
     bool CoopSpawnListHas(oCNpc*) { return false; }
     bool CoopSpawnListPos(oCNpc*, zVEC3&) { return false; }
     void CoopSpawnListAll(std::map<oCNpc*, zVEC3>&) {}
